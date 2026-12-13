@@ -292,7 +292,7 @@ def group_mean(rws, keys, cols):
         row["runs"] = len(v)
         for c in cols:
             vals = [float(x[c]) for x in v]
-            row[c] = round(float(np.median(vals) if c == "p_value" else np.mean(vals)), 4)
+            row[c] = float(np.median(vals)) if c == "p_value" else round(float(np.mean(vals)), 4)
         out.append(row)
     return out
 
@@ -346,7 +346,7 @@ def fig_survival(wrows):
             )
         null = np.mean([r["null_rate"] for r in wrows])
         ax.axhline(null, color=INK2, lw=1, ls=(0, (3, 2)))
-        ax.set_xticks(np.arange(len(xs)), [str(x).rstrip("0").rstrip(".") for x in xs])
+        ax.set_xticks(np.arange(len(xs)), [f"{x:g}" for x in xs])
         ax.set_xlabel(label, fontsize=7.5, color=INK)
         ax.set_ylim(0, 1.02)
         _style(ax)
@@ -360,21 +360,30 @@ def fig_survival(wrows):
 
 
 def fig_power(prow):
-    fig, ax = plt.subplots(figsize=(3.4, 2.1))
+    """Detection power (share of random trigger subsets with p < alpha) vs subset size."""
+    fig, ax = plt.subplots(figsize=(3.4, 2.0))
     for mode in ("dominant", "swap"):
         g = defaultdict(list)
         for r in prow:
             if r["mode"] == mode:
-                g[r["n"]].append(r["median_p"])
-        ns = sorted(n for n in g if len(g[n]) >= 3)
-        ys = [np.median(g[n]) for n in ns]
-        ax.plot(ns, ys, color=MODE_COLOUR[mode], lw=2, label=mode)
-        ax.text(ns[-1] + 0.5, ys[-1], mode, color=INK, fontsize=7, va="center")
-    ax.axhline(ALPHA, color=INK2, lw=1, ls=(0, (3, 2)))
-    ax.text(1, ALPHA * 1.6, "alpha = 0.01", fontsize=6.5, color=INK2)
-    ax.set_yscale("log")
+                g[r["n"]].append(r["power"])
+        ns = sorted(n for n in g if len(g[n]) == 5)
+        ys = [np.mean(g[n]) for n in ns]
+        ax.plot(
+            ns,
+            ys,
+            color=MODE_COLOUR[mode],
+            lw=2,
+            marker="o",
+            ms=3.5,
+            mec="white",
+            mew=0.8,
+            label=mode,
+        )
+    ax.set_ylim(0, 1.02)
     ax.set_xlabel("triggers checked", fontsize=7.5, color=INK)
-    ax.set_ylabel("median p-value", fontsize=7.5, color=INK)
+    ax.set_ylabel("share detected at alpha = 0.01", fontsize=7.5, color=INK)
+    ax.legend(frameon=False, fontsize=7, loc="upper left")
     _style(ax)
     fig.tight_layout(pad=0.3)
     for ext in ("pdf", "png"):

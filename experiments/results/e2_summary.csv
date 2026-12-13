@@ -1,0 +1,17 @@
+method,refs,suspects,n,flagged,mean_rate
+shared,same-family refs (CNNs),copy,15,10,0.414
+shared,same-family refs (CNNs),cnn,6,0,0.217
+shared,same-family refs (CNNs),mlp,3,3,0.603
+shared,same-family refs (CNNs),copier,4,2,0.338
+shared,diverse refs,copy,15,1,0.414
+shared,diverse refs,cnn,6,0,0.217
+shared,diverse refs,mlp,3,2,0.603
+shared,diverse refs,copier,4,0,0.338
+idio,same-family refs (CNNs),copy,15,11,0.312
+idio,same-family refs (CNNs),cnn,6,0,0.126
+idio,same-family refs (CNNs),mlp,3,3,0.524
+idio,same-family refs (CNNs),copier,4,2,0.229
+idio,diverse refs,copy,15,0,0.24
+idio,diverse refs,cnn,6,0,0.094
+idio,diverse refs,mlp,3,1,0.495
+idio,diverse refs,copier,4,0,0.165

@@ -1,0 +1,13 @@
+variant,mode,runs,agreement,triggers,match_rate,match_rate_sd,median_p,detected
+filter=flat_tail,dominant,5,0.944,23.8,0.0,0.0,1.0,0/5
+filter=flat_tail,swap,5,0.929,23.8,0.381,0.104,0.001757857073002278,4/5
+filter_fraction=0.1,dominant,5,0.937,23.8,0.031,0.027,0.963040220508993,0/5
+filter_fraction=0.1,swap,5,0.936,23.8,0.078,0.036,0.8734545821542259,0/5
+filter_fraction=0.2,dominant,5,0.935,23.8,0.0,0.0,1.0,0/5
+filter_fraction=0.2,swap,5,0.932,23.8,0.05,0.046,0.9051691701429414,0/5
+"augment=2.0, epochs=120",dominant,5,0.928,23.8,0.24,0.093,0.08329640672586859,1/5
+"augment=2.0, epochs=120",swap,5,0.928,23.8,0.265,0.051,0.018375889865878504,0/5
+"augment=2.0, hard_weight=1.0",dominant,5,0.929,23.8,0.061,0.027,0.9051691701429414,0/5
+"augment=2.0, hard_weight=1.0",swap,5,0.928,23.8,0.061,0.027,0.9051691701429414,0/5
+output_temperature=16.0,dominant,5,0.93,23.8,0.376,0.137,0.0024653390009488248,4/5
+output_temperature=16.0,swap,5,0.93,23.8,0.442,0.116,0.00032974487986447195,5/5
