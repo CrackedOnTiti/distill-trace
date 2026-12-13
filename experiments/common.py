@@ -18,7 +18,7 @@ BASE = DistillConfig()  # Thierry's platform recipe: jitter, 60 epochs, one-cycl
 
 
 def key_for(seed: int) -> bytes:
-    return f"owner-key-{seed}".encode()
+    return f"distill-trace-owner-key-{seed:04d}".encode()
 
 
 class RandomFlip:
@@ -106,9 +106,8 @@ def agreement(model) -> float:
 # Disjoint slices of the images not used by the benchmark (59,000 of them).
 
 
-def _slice(i: int, n: int):
+def _slice(lo: int, n: int):
     b = bench.load()
-    lo = i * 8000
     if lo + n > len(b["rest_x"]):
         raise ValueError("not enough spare images")
     return b["rest_x"][lo : lo + n], b["rest_y"][lo : lo + n]
@@ -116,7 +115,7 @@ def _slice(i: int, n: int):
 
 def innocent_cnn(i: int, n: int = 2000, seed: int = 0):
     """CNN trained on true (permuted) labels, same task, own data."""
-    x, y = _slice(i, n)
+    x, y = _slice(i * n, n)
     p = np.full((n, 10), 0.01)
     p[np.arange(n), y] = 0.91
     return distill(x, p, replace(BASE, epochs=30, augment=1.0, seed=seed))
@@ -124,7 +123,7 @@ def innocent_cnn(i: int, n: int = 2000, seed: int = 0):
 
 def innocent_mlp(i: int, seed: int = 1):
     """Same design and training recipe as the owner's teacher, different data."""
-    x, y = _slice(i, 8000)
+    x, y = _slice(i * 8000, 8000)
     return bench.train_mlp(x, y, seed=seed)
 
 
