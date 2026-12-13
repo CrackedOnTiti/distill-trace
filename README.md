@@ -105,6 +105,7 @@ python experiments/check_course.py   # optional: compare with the course's refer
 python experiments/innocents.py      # 25 innocent models (about 10 minutes on 4 cores)
 python experiments/grids.py          # E1, E3, E5: 285 attack runs (about 40 minutes)
 python experiments/analysis.py       # tables, figures, results/summary.md
+python experiments/case_study.py     # the CLI end to end on one copy and one innocent model
 cd paper && latexmk -pdf main.tex
 ```
 
