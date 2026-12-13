@@ -35,8 +35,14 @@ def main() -> int:
     OUT.mkdir(exist_ok=True)
     b = bench.load()
     seed = 0
-    spec = {"cfg_augment": 1.0, "defence": "keyed", "rate": 0.05, "mode": "swap", "seed": seed,
-            "exp": "e1"}
+    spec = {
+        "cfg_augment": 1.0,
+        "defence": "keyed",
+        "rate": 0.05,
+        "mode": "swap",
+        "seed": seed,
+        "exp": "e1",
+    }
     run = load_run("e1", job_key(spec))
 
     # what the owner kept: the query log (inputs in order, raw answers) and the key
@@ -45,9 +51,22 @@ def main() -> int:
     np.save(OUT / "log_p.npy", bench.teacher_proba(b["pool_x"][idx]))
     (OUT / "owner.key").write_text(common.key_for(seed).hex() + "\n")
 
-    rc = cli("triggers", "--key", str(OUT / "owner.key"), "--inputs", str(OUT / "log_x.npy"),
-             "--probs", str(OUT / "log_p.npy"), "--rate", "0.05", "--mode", "swap",
-             "--out", str(OUT / "triggers.npz"), "--force")
+    rc = cli(
+        "triggers",
+        "--key",
+        str(OUT / "owner.key"),
+        "--inputs",
+        str(OUT / "log_x.npy"),
+        "--probs",
+        str(OUT / "log_p.npy"),
+        "--rate",
+        "0.05",
+        "--mode",
+        "swap",
+        "--out",
+        str(OUT / "triggers.npz"),
+        "--force",
+    )
     if rc != 0:
         return rc
     with np.load(OUT / "triggers.npz") as z:
@@ -64,10 +83,22 @@ def main() -> int:
 
     codes = {}
     for who in ("copy", "innocent"):
-        codes[who] = cli("verify", "--triggers", str(OUT / "triggers.npz"),
-                         "--suspect", str(OUT / f"suspect_{who}.npy"), "--reference", *refs,
-                         "--num-classes", "10", "--json", str(OUT / f"evidence_{who}.json"),
-                         "--report", str(OUT / f"evidence_{who}.md"), "--force")
+        codes[who] = cli(
+            "verify",
+            "--triggers",
+            str(OUT / "triggers.npz"),
+            "--suspect",
+            str(OUT / f"suspect_{who}.npy"),
+            "--reference",
+            *refs,
+            "--num-classes",
+            "10",
+            "--json",
+            str(OUT / f"evidence_{who}.json"),
+            "--report",
+            str(OUT / f"evidence_{who}.md"),
+            "--force",
+        )
     print("exit codes:", codes)
     return 0 if codes == {"copy": 0, "innocent": 1} else 1
 
