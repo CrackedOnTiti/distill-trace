@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bin: distill-trace
+            asset: distill-trace-linux-x86_64
+          - os: windows-latest
+            bin: distill-trace.exe
+            asset: distill-trace-windows-x86_64.exe
+    steps:
+      # the repository uses SHA-256 object names, which actions/checkout cannot fetch
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: cargo test --workspace --release
+      - run: cargo build --release -p distill-trace
+      - name: Wheel
+        shell: bash
+        run: |
+          pip install "maturin>=1.7,<2"
+          maturin build --release --out dist
+          pip install dist/*.whl pytest
+          pytest -q
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "target/release/${{ matrix.bin }}" "out/${{ matrix.asset }}"
+          cp dist/*.whl out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: out/
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - run: pipx run "maturin>=1.7,<2" sdist --out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: out/
+
+  release:
+    needs: [build, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
+            --title "distill-trace ${GITHUB_REF_NAME#v}" --notes-from-tag --verify-tag
