@@ -165,3 +165,50 @@ fn plan_prints_a_number() {
     assert_eq!(code, 0);
     assert!(out.contains("triggers"));
 }
+
+#[test]
+fn fingerprint_report_says_it_is_not_proof() {
+    let d = tempfile::tempdir().unwrap();
+    let p = |n: &str| d.path().join(n);
+    // owner and an exact copy; references agree with the truth except on a few inputs
+    let n = 400usize;
+    let truth: Vec<i64> = (0..n as i64).map(|i| i % 10).collect();
+    let mut owner = truth.clone();
+    for i in (0..n).step_by(9) {
+        owner[i] = (owner[i] + 1) % 10;
+    }
+    let mut refs = Vec::new();
+    for r in 0..4usize {
+        let mut v = truth.clone();
+        for i in ((r + 3)..n).step_by(13) {
+            v[i] = (v[i] + 2) % 10;
+        }
+        refs.push(v);
+    }
+    let save =
+        |name: &str, v: &[i64]| save_npy(&p(name), &Array::i64(vec![n], v.to_vec())).unwrap();
+    save("owner.npy", &owner);
+    save("suspect.npy", &owner);
+    for (i, r) in refs.iter().enumerate() {
+        save(&format!("r{i}.npy"), r);
+    }
+    let s = |name: &str| p(name).to_string_lossy().to_string();
+    let (code, out) = run(&[
+        "fingerprint",
+        "--owner",
+        &s("owner.npy"),
+        "--suspect",
+        &s("suspect.npy"),
+        "--select",
+        &s("r0.npy"),
+        &s("r1.npy"),
+        "--reference",
+        &s("r2.npy"),
+        &s("r3.npy"),
+        "--report",
+        &s("fp.md"),
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let md = std::fs::read_to_string(p("fp.md")).unwrap();
+    assert!(md.contains("measures similarity, not copying"));
+}

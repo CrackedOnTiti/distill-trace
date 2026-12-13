@@ -299,7 +299,12 @@ fn emit(ev: Evidence, inputs: &[(&str, &Path)], out: &OutArgs, command: &str) ->
     let in_paths: Vec<&Path> = inputs.iter().map(|(_, p)| *p).collect();
     check_outputs(&outs, &in_paths, out.force)?;
     let positive = ev.positive;
-    let rec = report::build(ev, inputs, command, &[])?;
+    let extra = if ev.check == "watermark" {
+        vec![]
+    } else {
+        vec![report::FINGERPRINT_LIMIT.to_string()]
+    };
+    let rec = report::build(ev, inputs, command, &extra)?;
     println!(
         "{}: {} (p = {:.3e}, strength: {})",
         rec.check, rec.evidence.decision, rec.evidence.p_value, rec.strength

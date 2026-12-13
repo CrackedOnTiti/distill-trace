@@ -13,6 +13,14 @@ use sha2::{Digest, Sha256};
 use crate::error::Result;
 use crate::evidence::{strength, Evidence};
 
+/// Added to every natural-fingerprint report. In our experiments models that share the
+/// owner's design and training recipe, but were trained on different data, matched the
+/// owner's mistakes as often as distilled copies did.
+pub const FINGERPRINT_LIMIT: &str = "A natural fingerprint measures similarity, not copying. \
+     Models built with the same design and recipe as the owner's share its mistakes about as \
+     often as distilled copies, so a match is a reason to investigate, not proof. Use a \
+     reference panel that includes such models, and prefer a keyed watermark as evidence.";
+
 pub const STANDARD_LIMITS: [&str; 3] = [
     "The test shows the suspect behaves like a model trained on this API's answers. \
      It does not show who trained it, when, or under which agreement.",
