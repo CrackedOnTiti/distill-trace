@@ -10,8 +10,14 @@ the planted class both come from an HMAC of the input, so:
 
 A model distilled from these answers tends to repeat the planted labels on the
 marked inputs, while an independently trained model has no reason to.
-This follows the idea of DAWN (Szyller et al., 2021), adapted to soft-label APIs:
-the marked answer is a full probability vector dominated by the planted class.
+This follows the idea of DAWN (Szyller et al., 2021), adapted to soft-label APIs.
+
+Two ways to write the marked answer:
+
+* ``dominant``: the planted class gets ``dominant`` probability and the rest is spread
+  evenly. Strong signal, but the flat tail is easy to spot in the answers.
+* ``swap``: the planted class and the model's top-1 swap probabilities. The answer has
+  the same shape as an honest one, so it cannot be filtered on its shape alone.
 """
 
 from __future__ import annotations
@@ -60,18 +66,23 @@ class KeyedWatermark:
     max_rate : hard cap on the share of answers whose label differs from the model's
         (the course benchmark allows at most 10%). Once the cap would be exceeded,
         further marked inputs are answered honestly.
-    dominant : probability given to the planted class; the rest is spread evenly.
+    dominant : probability given to the planted class in ``dominant`` mode.
+    mode : ``"dominant"`` or ``"swap"`` (see module docstring).
     quantize : passed to :func:`input_digest`.
     """
 
     def __init__(self, key: bytes, rate: float = 0.05, max_rate: float = 0.10,
-                 dominant: float = 0.9, quantize: int | None = 255):
+                 dominant: float = 0.9, mode: str = "dominant",
+                 quantize: int | None = 255):
         if not key:
             raise ValueError("key must not be empty")
         if not 0.0 <= rate <= 1.0 or not 0.0 <= max_rate <= 1.0:
             raise ValueError("rate and max_rate must be in [0, 1]")
         if not 0.0 < dominant <= 1.0:
             raise ValueError("dominant must be in (0, 1]")
+        if mode not in ("dominant", "swap"):
+            raise ValueError("mode must be 'dominant' or 'swap'")
+        self.mode = mode
         self._key = bytes(key)
         self.rate = float(rate)
         self.max_rate = float(max_rate)
@@ -112,8 +123,14 @@ class KeyedWatermark:
                 continue
             if (self.n_marked + 1) > self.max_rate * self.n_answered:
                 continue
-            probs[i] = (1.0 - self.dominant) / (k - 1)
-            probs[i, planted] = self.dominant
+            if self.mode == "swap":
+                top = labels[i]
+                if probs[i, planted] == probs[i, top]:
+                    continue  # tie: a swap would not change the label
+                probs[i, top], probs[i, planted] = probs[i, planted], probs[i, top]
+            else:
+                probs[i] = (1.0 - self.dominant) / (k - 1)
+                probs[i, planted] = self.dominant
             self.n_marked += 1
             d = input_digest(inputs[i], self.quantize).hex()
             if d not in self._seen:

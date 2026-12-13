@@ -83,3 +83,15 @@ def test_trigger_set_shapes():
 def test_bad_arguments(kw):
     with pytest.raises(ValueError):
         KeyedWatermark(**kw)
+
+
+def test_swap_mode_keeps_the_answer_shape():
+    x, p = _batch()
+    w = KeyedWatermark(b"k", rate=0.2, mode="swap")
+    out = w(x, p)
+    assert w.n_marked > 0
+    # every row is a permutation of the original row
+    assert np.allclose(np.sort(out, axis=1), np.sort(p, axis=1))
+    for t in w.triggers:
+        assert t.planted_label != t.true_label
+    assert (out.argmax(1) != p.argmax(1)).sum() == w.n_marked
