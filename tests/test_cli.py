@@ -1,4 +1,5 @@
 import json
+import os
 
 import numpy as np
 import pytest
@@ -39,7 +40,8 @@ def _mark(d, *extra):
 
 
 def test_keygen_file_is_private_and_not_overwritten(api_log):
-    assert (api_log / "key").stat().st_mode & 0o077 == 0
+    if os.name == "posix":  # Windows has no owner-only mode bits; ACLs are left to the user
+        assert (api_log / "key").stat().st_mode & 0o077 == 0
     assert main(["keygen", "--out", str(api_log / "key")]) == 2
 
 
