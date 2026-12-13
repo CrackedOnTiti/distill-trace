@@ -41,7 +41,7 @@ class KeyedWatermark:
         rate: float = 0.05,
         max_rate: float = 0.10,
         dominant: float = 0.9,
-        mode: str = "dominant",
+        mode: str = "swap",
         quantize: int | None = 255,
     ):
         self._wm = _core.Watermark(bytes(key), rate, max_rate, dominant, mode, quantize)

@@ -128,7 +128,8 @@ struct WmArgs {
     max_rate: f64,
     #[arg(long, default_value_t = 0.9)]
     dominant: f64,
-    #[arg(long, default_value = "dominant")]
+    /// dominant: the planted class gets `--dominant`; swap: top class and planted class trade places (harder to filter)
+    #[arg(long, default_value = "swap")]
     mode: Mode,
     /// Quantisation levels for the input digest (0 hashes raw float32)
     #[arg(long, default_value_t = 255)]

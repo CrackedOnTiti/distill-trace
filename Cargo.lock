@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "distill-trace"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "distill-trace-core",
  "tempfile",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "distill-trace-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "getrandom",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "distill-trace-py"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "distill-trace-core",
  "numpy",

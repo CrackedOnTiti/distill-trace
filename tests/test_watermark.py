@@ -36,7 +36,7 @@ def test_different_key_marks_different_inputs():
 
 def test_marked_answers_are_wrong_and_dominant():
     x, p = _batch()
-    w = KeyedWatermark(KEY, rate=0.2, dominant=0.9)
+    w = KeyedWatermark(KEY, rate=0.2, dominant=0.9, mode="dominant")
     out = w(x, p)
     assert np.allclose(out.sum(1), 1.0)
     for t in w.triggers:
