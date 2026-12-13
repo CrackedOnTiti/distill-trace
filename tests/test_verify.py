@@ -36,9 +36,9 @@ def test_copy_detected_innocent_not():
     copy = _const(np.where(np.arange(40) < 15, planted, (planted + 1) % 10))
     innocent = _const((planted + 3) % 10)
     ev = verify_watermark(copy, xs, planted, 10, references=[innocent, innocent])
-    assert ev.hits == 15 and ev.decision == "watermark detected"
+    assert ev.matches == 15 and ev.decision == "watermark detected"
     ev2 = verify_watermark(innocent, xs, planted, 10)
-    assert ev2.hits == 0 and ev2.decision == "not detected"
+    assert ev2.matches == 0 and ev2.decision == "not detected"
 
 
 def test_max_null_uses_reference_when_stricter():

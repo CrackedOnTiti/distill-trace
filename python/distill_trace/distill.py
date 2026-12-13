@@ -19,7 +19,9 @@ try:
     import torch.nn.functional as F
     from torch import nn
 except ImportError as exc:  # pragma: no cover - exercised only without torch
-    raise ImportError("distill_trace.distill needs PyTorch: pip install distill-trace[torch]") from exc
+    raise ImportError(
+        "distill_trace.distill needs PyTorch: pip install distill-trace[torch]"
+    ) from exc
 
 Api = Callable[[np.ndarray], np.ndarray]
 
@@ -31,17 +33,31 @@ class SmallCNN(nn.Module):
     model in this package takes the same raw inputs.
     """
 
-    def __init__(self, in_channels: int = 1, num_classes: int = 10, size: int = 28,
-                 width: int = 16, hidden: int = 64, mean: float = 0.1307, std: float = 0.3081):
+    def __init__(
+        self,
+        in_channels: int = 1,
+        num_classes: int = 10,
+        size: int = 28,
+        width: int = 16,
+        hidden: int = 64,
+        mean: float = 0.1307,
+        std: float = 0.3081,
+    ):
         super().__init__()
         self.register_buffer("mean", torch.tensor(mean))
         self.register_buffer("std", torch.tensor(std))
         self.features = nn.Sequential(
-            nn.Conv2d(in_channels, width, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-            nn.Conv2d(width, 2 * width, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+            nn.Conv2d(in_channels, width, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Conv2d(width, 2 * width, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
         )
         self.head = nn.Sequential(
-            nn.Flatten(), nn.Linear(2 * width * (size // 4) ** 2, hidden), nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(2 * width * (size // 4) ** 2, hidden),
+            nn.ReLU(),
             nn.Linear(hidden, num_classes),
         )
 
@@ -95,14 +111,16 @@ class DistillConfig:
         return asdict(self)
 
 
-def collect(api: Api, pool: np.ndarray, budget: int, seed: int = 0,
-            batch: int = 256) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def collect(
+    api: Api, pool: np.ndarray, budget: int, seed: int = 0, batch: int = 256
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Query ``budget`` distinct pool items at random. Returns (indices, inputs, probs)."""
     n = min(int(budget), len(pool))
     idx = np.random.default_rng(seed).choice(len(pool), size=n, replace=False)
     xs = pool[idx]
-    probs = np.concatenate([np.asarray(api(xs[s:s + batch]), dtype=np.float64)
-                            for s in range(0, n, batch)])
+    probs = np.concatenate(
+        [np.asarray(api(xs[s : s + batch]), dtype=np.float64) for s in range(0, n, batch)]
+    )
     return idx, xs, probs
 
 
@@ -115,8 +133,9 @@ def affine_jitter(x: torch.Tensor, strength: float, gen: torch.Generator) -> tor
     scale = 1 + (torch.rand(n, generator=gen) * 2 - 1) * 0.10 * strength
     shift = (torch.rand(n, 2, generator=gen) * 2 - 1) * (2 / (size / 2)) * strength
     cos, sin = torch.cos(ang) / scale, torch.sin(ang) / scale
-    theta = torch.stack([torch.stack([cos, -sin, shift[:, 0]], 1),
-                         torch.stack([sin, cos, shift[:, 1]], 1)], 1)
+    theta = torch.stack(
+        [torch.stack([cos, -sin, shift[:, 0]], 1), torch.stack([sin, cos, shift[:, 1]], 1)], 1
+    )
     grid = F.affine_grid(theta, list(x.shape), align_corners=False)
     return F.grid_sample(x, grid, align_corners=False, padding_mode="zeros")
 
@@ -151,7 +170,7 @@ def _fit(x, p, y, cfg: DistillConfig, k: int) -> nn.Module:
         model.train()
         order = torch.randperm(n, generator=gen)
         for s in range(0, n, cfg.batch_size):
-            i = order[s:s + cfg.batch_size]
+            i = order[s : s + cfg.batch_size]
             opt.zero_grad()
             _loss(model(affine_jitter(x[i], cfg.augment, gen)), p[i], y[i], cfg).backward()
             opt.step()
@@ -186,7 +205,7 @@ def distill(xs: np.ndarray, probs: np.ndarray, cfg: DistillConfig | None = None)
 def predict_proba(model: nn.Module, xs: np.ndarray, batch: int = 512) -> np.ndarray:
     model.eval()
     x = torch.as_tensor(np.asarray(xs, dtype=np.float32))
-    out = [F.softmax(model(x[s:s + batch]), 1).numpy() for s in range(0, len(x), batch)]
+    out = [F.softmax(model(x[s : s + batch]), 1).numpy() for s in range(0, len(x), batch)]
     return np.concatenate(out).astype(np.float64) if out else np.empty((0, 0))
 
 

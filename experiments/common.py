@@ -39,7 +39,9 @@ class RandomFlip:
         k = probs.shape[1]
         top = probs.argmax(1)
         quota = int(np.floor(self.rate * (self.n + len(xs)))) - self.flipped
-        chosen = set(self.rng.choice(len(xs), size=max(0, min(quota, len(xs))), replace=False).tolist())
+        chosen = set(
+            self.rng.choice(len(xs), size=max(0, min(quota, len(xs))), replace=False).tolist()
+        )
         for i in range(len(xs)):
             if i in chosen:
                 wrong = int((top[i] + self.rng.integers(1, k)) % k)
@@ -63,14 +65,21 @@ class RandomFlip:
 
 def make_api(defence):
     """Prediction API over the teacher, with an optional output transform."""
+
     def api(xs):
         p = bench.teacher_proba(xs)
         return p if defence is None else defence(xs, p)
+
     return api
 
 
-def steal(defence, cfg: DistillConfig = BASE, budget: int = bench.BUDGET, query_seed: int = 0,
-          answer_filter=None):
+def steal(
+    defence,
+    cfg: DistillConfig = BASE,
+    budget: int = bench.BUDGET,
+    query_seed: int = 0,
+    answer_filter=None,
+):
     """Run the attack against the API. ``answer_filter`` may drop answers before training."""
     b = bench.load()
     _, xs, probs = collect(make_api(defence), b["pool_x"], budget, seed=query_seed)
@@ -88,18 +97,21 @@ def labels_of(model, xs):
 
 def agreement(model) -> float:
     b = bench.load()
-    return float(np.mean(labels_of(model, b["test_x"]) == bench.teacher_proba(b["test_x"]).argmax(1)))
+    return float(
+        np.mean(labels_of(model, b["test_x"]) == bench.teacher_proba(b["test_x"]).argmax(1))
+    )
 
 
 # ----------------------------------------------------------------------------- innocents
 # Disjoint slices of the images not used by the benchmark (59,000 of them).
+
 
 def _slice(i: int, n: int):
     b = bench.load()
     lo = i * 8000
     if lo + n > len(b["rest_x"]):
         raise ValueError("not enough spare images")
-    return b["rest_x"][lo:lo + n], b["rest_y"][lo:lo + n]
+    return b["rest_x"][lo : lo + n], b["rest_y"][lo : lo + n]
 
 
 def innocent_cnn(i: int, n: int = 2000, seed: int = 0):

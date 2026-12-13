@@ -30,7 +30,7 @@ def test_shared_errors_detects_a_close_copy():
     refs = [_model(0.15, s) for s in range(10, 14)]
     ev = shared_errors(OWNER, copy, refs, XS, TRUTH)
     assert ev.decision == "fingerprint match"
-    assert ev.suspect_rate > max(ev.reference_rates)
+    assert ev.rate > max(ev.reference_rates)
 
 
 def test_shared_errors_flags_when_a_reference_matches_the_suspect():

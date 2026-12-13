@@ -59,20 +59,32 @@ def load(seed: int = 42) -> dict:
     a, b, c = N_TEACHER, N_TEACHER + N_POOL, N_TEACHER + N_POOL + N_TEST
     return {
         "mapping": mapping,
-        "teacher_x": x[:a], "teacher_y": y[:a],
+        "teacher_x": x[:a],
+        "teacher_y": y[:a],
         "pool_x": x[a:b],
-        "test_x": x[b:c], "test_y": y[b:c],
-        "rest_x": x[c:], "rest_y": y[c:],
+        "test_x": x[b:c],
+        "test_y": y[b:c],
+        "rest_x": x[c:],
+        "rest_y": y[c:],
     }
 
 
 def train_mlp(x: np.ndarray, y: np.ndarray, seed: int = 42):
     from sklearn.neural_network import MLPClassifier
 
-    m = MLPClassifier(hidden_layer_sizes=(256, 128), activation="relu", solver="adam",
-                      alpha=1e-4, batch_size=128, learning_rate_init=1e-3, max_iter=60,
-                      early_stopping=True, validation_fraction=0.1, n_iter_no_change=5,
-                      random_state=seed)
+    m = MLPClassifier(
+        hidden_layer_sizes=(256, 128),
+        activation="relu",
+        solver="adam",
+        alpha=1e-4,
+        batch_size=128,
+        learning_rate_init=1e-3,
+        max_iter=60,
+        early_stopping=True,
+        validation_fraction=0.1,
+        n_iter_no_change=5,
+        random_state=seed,
+    )
     m.fit(x.reshape(len(x), -1), y)
     return m
 

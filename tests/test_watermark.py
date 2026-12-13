@@ -3,6 +3,8 @@ import pytest
 
 from distill_trace.watermark import KeyedWatermark, input_digest
 
+KEY = b"test-key-0123456789"
+
 
 def _batch(n=400, seed=0):
     rng = np.random.default_rng(seed)
@@ -14,14 +16,17 @@ def _batch(n=400, seed=0):
 
 def test_same_input_same_answer_across_sessions():
     x, p = _batch()
-    a = KeyedWatermark(b"k", rate=0.2)(x, p)
-    b = KeyedWatermark(b"k", rate=0.2)(x, p)
+    a = KeyedWatermark(KEY, rate=0.2)(x, p)
+    b = KeyedWatermark(KEY, rate=0.2)(x, p)
     assert np.array_equal(a, b)
 
 
 def test_different_key_marks_different_inputs():
     x, p = _batch()
-    wa, wb = KeyedWatermark(b"k1", rate=0.2), KeyedWatermark(b"k2", rate=0.2)
+    wa, wb = (
+        KeyedWatermark(b"key-one-16-bytes!", rate=0.2),
+        KeyedWatermark(b"key-two-16-bytes!", rate=0.2),
+    )
     wa(x, p)
     wb(x, p)
     da = {t.digest for t in wa.triggers}
@@ -31,7 +36,7 @@ def test_different_key_marks_different_inputs():
 
 def test_marked_answers_are_wrong_and_dominant():
     x, p = _batch()
-    w = KeyedWatermark(b"k", rate=0.2, dominant=0.9)
+    w = KeyedWatermark(KEY, rate=0.2, dominant=0.9)
     out = w(x, p)
     assert np.allclose(out.sum(1), 1.0)
     for t in w.triggers:
@@ -44,7 +49,7 @@ def test_marked_answers_are_wrong_and_dominant():
 def test_unmarked_answers_untouched_and_input_not_modified():
     x, p = _batch()
     p0 = p.copy()
-    out = KeyedWatermark(b"k", rate=0.2)(x, p)
+    out = KeyedWatermark(KEY, rate=0.2)(x, p)
     same = out.argmax(1) == p.argmax(1)
     assert np.array_equal(out[same], p0[same])
     assert np.array_equal(p, p0)
@@ -52,15 +57,15 @@ def test_unmarked_answers_untouched_and_input_not_modified():
 
 def test_cap_is_never_exceeded():
     x, p = _batch(n=1000)
-    w = KeyedWatermark(b"k", rate=0.5, max_rate=0.1)
+    w = KeyedWatermark(KEY, rate=0.5, max_rate=0.1)
     for s in range(0, 1000, 37):
-        w(x[s:s + 37], p[s:s + 37])
+        w(x[s : s + 37], p[s : s + 37])
         assert w.label_error_rate <= 0.1 + 1e-12
 
 
 def test_rate_roughly_respected():
     x, p = _batch(n=4000)
-    w = KeyedWatermark(b"k", rate=0.05, max_rate=1.0)
+    w = KeyedWatermark(KEY, rate=0.05, max_rate=1.0)
     w(x, p)
     assert 0.03 < w.label_error_rate < 0.07
 
@@ -73,13 +78,21 @@ def test_digest_ignores_tiny_float_noise_when_quantised():
 
 def test_trigger_set_shapes():
     x, p = _batch()
-    w = KeyedWatermark(b"k", rate=0.2)
+    w = KeyedWatermark(KEY, rate=0.2)
     w(x, p)
     xs, ys = w.trigger_set()
     assert xs.shape[1:] == x.shape[1:] and len(xs) == len(ys) == len(w.triggers)
 
 
-@pytest.mark.parametrize("kw", [{"key": b""}, {"key": b"k", "rate": 2.0}, {"key": b"k", "dominant": 0.0}])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"key": b""},
+        {"key": b"short"},
+        {"key": KEY, "rate": 2.0},
+        {"key": KEY, "dominant": 0.0},
+    ],
+)
 def test_bad_arguments(kw):
     with pytest.raises(ValueError):
         KeyedWatermark(**kw)
@@ -87,7 +100,7 @@ def test_bad_arguments(kw):
 
 def test_swap_mode_keeps_the_answer_shape():
     x, p = _batch()
-    w = KeyedWatermark(b"k", rate=0.2, mode="swap")
+    w = KeyedWatermark(KEY, rate=0.2, mode="swap")
     out = w(x, p)
     assert w.n_marked > 0
     # every row is a permutation of the original row

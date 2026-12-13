@@ -18,3 +18,5 @@ runs/
 
 # Rust
 target/
+*.so
+*.pyd
