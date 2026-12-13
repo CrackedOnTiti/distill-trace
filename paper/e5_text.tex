@@ -1,0 +1,44 @@
+\begin{table}[t]
+\centering
+\caption{E5: The course's unkeyed random-flip defence, with the owner logging the flips,
+against the keyed watermark at the same rate (9\%). ``Ask $\times3$'': the attacker spends
+its 500 queries on 166 inputs asked three times each and averages the answers.
+``Incons.'' is the share of those inputs that received different top-1 answers.}
+\label{tab:e5}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Defence & Queries & Agr. & Trig. & Rep. & Det. & Incons. \\
+\midrule
+Random flip & once & .924 & 45.0 & .32 & 4/5 & -- \\
+            & ask $\times3$ & .902 & 40.6 & .01 & 0/5 & .245 \\
+Keyed, dominant & once & .923 & 40.6 & .43 & 5/5 & -- \\
+            & ask $\times3$ & .878 & 14.4 & .42 & 3/5 & .008 \\
+Keyed, swap & once & .924 & 40.6 & .42 & 5/5 & -- \\
+            & ask $\times3$ & .873 & 14.4 & .39 & 2/5 & .008 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The course's baseline defence already changes 9\% of the answers to a random wrong class.
+If the owner logs which inputs were flipped, that log is a trigger set, and the defence
+becomes an accidental watermark. Table~\ref{tab:e5} shows that it works against an
+attacker who asks each input once: 32\% of the flipped labels are repeated and four of
+five copies are detected, a little less than with keyed marks at the same rate (42--43\%,
+five of five). The flip defence also adds noise to every other answer, which may act as a
+regulariser; we did not isolate the cause.
+
+The difference appears when the attacker asks each input three times. With random flips,
+24.5\% of the inputs come back with different labels, which tells the attacker exactly which
+answers were tampered with; averaging the three answers dilutes each flip, the copy
+repeats 1\% of the logged flips, and none is detected. With the keyed watermark the same
+input always gets the same answer, so averaging changes nothing: the copies still repeat
+39--42\% of the planted labels. Fewer copies are detected only because asking three times
+leaves 166 distinct inputs and therefore about 14 triggers, and the attacker pays for the
+strategy with 4.5 points of agreement. The few inconsistent answers under the keyed
+watermark (0.8\% of inputs) come from the cap on marked answers: when a stream of queries
+would push the marked share above the cap, a selected input is answered honestly. A
+deployment that wants perfect consistency should cap per account and per input, not per
+stream. Both defences change 8--9\% of answers, so their cost for legitimate users is the
+same; only the keyed one turns that cost into evidence that survives a simple
+countermeasure.

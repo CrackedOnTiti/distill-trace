@@ -1,0 +1,42 @@
+\begin{table}[t]
+\centering
+\caption{E3: Countermeasures by an attacker who knows the watermark exists (5\% marking
+rate, five seeds). Columns as in Table~\ref{tab:e1}.}
+\label{tab:e3}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{3}{c}{dominant} & \multicolumn{3}{c}{swap} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Countermeasure & Agr. & Rep. & Det. & Agr. & Rep. & Det. \\
+\midrule
+None (base recipe) & .930 & .38 & 4/5 & .930 & .44 & 5/5 \\
+Drop flat-tailed answers & .944 & .00 & 0/5 & .929 & .38 & 4/5 \\
+Loss filtering, 10\% & .937 & .03 & 0/5 & .936 & .08 & 0/5 \\
+Loss filtering, 20\% & .935 & .00 & 0/5 & .932 & .05 & 0/5 \\
+Aug.\ 2.0, 120 epochs & .928 & .24 & 1/5 & .928 & .27 & 0/5 \\
+Aug.\ 2.0, CE weight 1.0 & .929 & .06 & 0/5 & .928 & .06 & 0/5 \\
+Output temperature 16 & .930 & .38 & 4/5 & .930 & .44 & 5/5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+An attacker who knows that some answers are planted can try to find and drop them before
+training. Table~\ref{tab:e3} shows that this is easy. Dominant-mode marks have a perfectly
+flat tail, so a one-line filter that drops such answers removes every one of them (23.8
+marks per run on average, together with 4.4 genuine answers whose tail was flat to machine
+precision) and gives the attacker a better copy than the base recipe (94.4\% agreement).
+Swap mode defeats this filter: it caught on average 0.2 of the 23.8 swapped answers, and
+four of five copies were still detected. This is the reason the tool's documentation
+recommends swap mode.
+
+Loss filtering is harder to defeat. The attacker trains once, drops the 10\% or 20\% of
+queries on which the first model has the highest loss and trains again. Planted labels
+are, almost by construction, the answers a model trained on the rest finds least
+plausible, so they are the first to go: after a 10\% filter the copies repeat 3\% (dominant)
+and 8\% (swap) of the planted labels, no more than chance, and agreement rises to 93.6\%.
+This is a cheap, generic countermeasure that needs no knowledge of the key or the mode,
+and it is the strongest result against the watermark in this paper. Two other variants
+confirm E1: heavy augmentation removes most of the mark, and training for 120 epochs
+brings only part of it back. Softening the copy's outputs after training, the temperature
+trick from our course attack, changes nothing, because verification uses only top-1 labels.

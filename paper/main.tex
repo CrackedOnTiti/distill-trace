@@ -1,0 +1,632 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../experiments/figures/}}
+
+\begin{document}
+
+\title{Theft You Can't Stop, Theft You Can Prove:\\
+What Distilled Students Inherit From Their Teachers}
+
+\author{\IEEEauthorblockN{Thierry Bungaroo}
+\IEEEauthorblockA{School of Cyberspace Science and Technology\\
+Beijing Institute of Technology, Beijing, China\\
+Student ID 3820269034}}
+
+\maketitle
+
+\begin{abstract}
+A prediction API cannot stop a client from training a copy of the model behind it: every
+answer that is useful to a legitimate user is also a training label for a student model.
+This paper asks the question that remains for the model owner: \emph{after} a copy exists,
+what can be proven about where it came from? We study two kinds of evidence. Natural
+fingerprints rely on what a distilled student inherits from its teacher without any
+preparation, such as its agreement with the teacher and the mistakes it shares. Keyed API
+watermarks deliberately answer a small, secret share of queries with a wrong label chosen
+by a keyed hash, so that a copy inherits a signature only the owner can check. We
+reimplement the MNIST distillation benchmark of our course, attack it with a tuned
+knowledge-distillation recipe, and compare both kinds of evidence against 25 innocent
+models from three families, including models built exactly the way the owner built its own.
+Natural fingerprints fail the test that matters: innocent models that share the owner's
+design share more of its mistakes (60\%) than real copies do (41\%), so they cannot
+separate ``built the same way'' from ``copied''. The keyed watermark produced no false
+accusation in 3{,}420 tests against innocent models and identified the course attack with
+a 5\% marking rate, but it survives only as long as the student memorises its training
+answers. Stronger data augmentation, shorter training, or simply dropping the 10\% of
+answers with the highest training loss removes it at no cost in fidelity.
+We release \texttt{distill-trace}, an open-source Rust tool with Python bindings that
+implements the watermark, the statistical tests and audit-ready evidence reports, and we
+map the resulting controls onto MITRE ATLAS, the OWASP ML Top 10, the NIST AI RMF,
+ISO/IEC 42001 and the EU AI Act.
+\end{abstract}
+
+\begin{IEEEkeywords}
+knowledge distillation, model extraction, watermarking, fingerprinting, model provenance,
+AI governance
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Knowledge distillation was introduced as a way to compress a large model, or an ensemble,
+into a smaller one by training the small model on the large model's output distribution
+rather than on hard labels \cite{hinton2015distilling}. The same mechanism works when the
+teacher is somebody else's model behind a paid prediction API. Tram\`er \emph{et al.}
+showed in 2016 that models served through such APIs can be extracted with a modest number
+of queries \cite{tramer2016stealing}, and Knockoff Nets showed that a functional copy of an
+image classifier can be trained from its answers on natural images that were never part of
+its training set \cite{orekondy2019knockoff}. Ten years later the problem has moved from
+image classifiers to frontier language models: in February 2026 Anthropic described
+campaigns that used fraudulent accounts and proxy services to collect outputs from its
+models at scale for distillation \cite{anthropic2026distillation}, and a fast-growing literature now studies
+attacks on, and defences for, distillation of large models
+\cite{savani2025antidistillation,allouah2026game,libon2026break}.
+
+Our course project began on the attack side. On the course's model distillation platform
+(Topic 04), the task was to train a student convolutional network that agrees with a hidden
+teacher using only 500 queries, against a defence that perturbs the teacher's outputs and
+flips a share of its labels. The attack we built reached 94.8\% label agreement with the
+teacher, and the defences on the platform barely slowed it down. That experience is the
+starting point of this paper: if a careful student can be trained from a few hundred
+answers, through noise and flipped labels, then \emph{preventing} distillation through the
+outputs alone is not a realistic goal. Output perturbation strong enough to hurt the
+student also hurts every honest user, a pattern that recent work on adaptive attackers
+confirms for language models \cite{allouah2026game,libon2026break}.
+
+What an owner can still hope for is to \emph{prove} theft after the fact. This changes the
+security question from ``how do we stop the attacker?'' to ``what does the stolen model
+carry that we can recognise, and how sure can we be?''. It is a question about what a
+student inherits from its teacher, and it has a statistical side, a security side and a
+governance side. The statistical side is the false-accusation rate: a provenance check is
+worthless if it also points at models that were trained independently. The security side is
+robustness: an attacker who knows the check exists will try to remove whatever it relies
+on. The governance side is evidence: a result must be reproducible by somebody else and
+must state what it does not show.
+
+This paper makes four contributions.
+\begin{enumerate}
+\item We separate two sources of provenance evidence, \emph{natural fingerprints} that a
+student inherits without the owner preparing anything, and \emph{keyed watermarks} that the
+owner plants in the API's answers, and we test both against the same attacks and the same
+panel of 25 innocent models.
+\item We show that natural fingerprints measure similarity rather than copying. Innocent
+models with the owner's architecture and recipe share the owner's mistakes more often than
+genuine copies do, so ``shared mistakes'' evidence, which is intuitive and often used
+informally, would have accused innocent models in our setting.
+\item We measure how a DAWN-style keyed watermark \cite{szyller2021dawn} survives each
+part of a realistic distillation recipe and against informed countermeasures. The
+watermark survives memorisation, not generalisation: data augmentation and training
+length decide whether the mark is inherited, and a generic loss-filtering step removes it,
+while the false-accusation rate stays at zero.
+\item We release \texttt{distill-trace}, a Rust library and command-line tool with
+Python bindings, which implements the watermark, exact binomial tests against reference
+models, and evidence reports with input hashes and stated limits, and we map these onto
+the controls expected by current AI governance frameworks.
+\end{enumerate}
+
+\section{Background and Related Work}
+
+\subsection{Distillation as an attack}
+
+In knowledge distillation the student minimises a divergence between its softened output
+distribution and the teacher's, usually combined with a cross-entropy term on hard labels
+\cite{hinton2015distilling}. When the teacher is a black-box API, the attacker controls
+the query distribution, the number of queries and the training recipe. Extraction attacks
+differ in what they aim for: \emph{task accuracy}, where the copy only has to perform well,
+or \emph{fidelity}, where it has to agree with the victim, including on its mistakes
+\cite{jagielski2020high}. Distillation through an API naturally targets fidelity, which is
+why provenance checks based on shared behaviour are tempting at all. Recent surveys
+organise the large body of attacks and defences by mechanism and deployment setting
+\cite{zhao2025survey}.
+
+\subsection{Preventive defences}
+
+Defences that act before or during collection include detecting suspicious query
+distributions \cite{juuti2019prada}, rate limits, and perturbing the returned
+probabilities so that their gradient signal misleads the student
+\cite{orekondy2020prediction}. For language models, antidistillation sampling changes the
+sampling distribution so that generated reasoning traces poison distillation while
+staying likely under the original model \cite{savani2025antidistillation}. Allouah
+\emph{et al.} frame defence as a game between a utility-constrained teacher and an
+adaptive student and find that defences look much stronger against passive students
+than against adaptive ones \cite{allouah2026game}. Libon \emph{et al.} argue that a
+defence is only ``broken'' relative to a stated attacker budget and interface, and that
+the same defence can look effective or not depending on that choice
+\cite{libon2026break}. Both results support our premise: prevention through outputs is a
+moving target, so owners also need a way to establish provenance afterwards.
+
+\subsection{Watermarks}
+
+Watermarks embedded during training, for example through backdoor-style trigger sets
+\cite{adi2018turning}, do not survive extraction well because the attacker trains the copy
+and never sees the trigger set. Entangled watermarks tie the watermark to features the
+model needs for its task so that it transfers through extraction \cite{jia2021entangled}.
+DAWN takes a different route: it leaves the model alone and changes the API's answers on a
+small, key-selected share of queries, so that whoever trains on those answers inherits
+the planted labels \cite{szyller2021dawn}. This is the design we build on. For language
+models, decoding-time watermarks \cite{kirchenbauer2023watermark} turn out to be learnable
+by a student trained on watermarked text \cite{gu2024learnability}, and their presence in a
+fine-tuned model is detectable with high confidence even when only a small part of the
+fine-tuning data was watermarked, a property Sander \emph{et al.} call radioactivity
+\cite{sander2024radioactive}. Pan \emph{et al.} show the other side: targeted paraphrasing
+before distillation and neutralisation at inference time can remove the inherited
+watermark \cite{pan2025watermarks}. The robustness question we study for a classifier,
+\emph{which parts of the recipe remove the mark}, is the same one.
+
+\subsection{Fingerprints and distillation detection}
+
+Fingerprinting asks whether a suspect is derived from a model without modifying that
+model. Conferrable adversarial examples are inputs that transfer from a source model to
+its derived copies but not to independently trained models \cite{lukas2021conferrable}.
+Dataset inference tests whether a model carries knowledge of the owner's private training
+data \cite{maini2021dataset}. More recent work targets distillation directly: Shi
+\emph{et al.} decide whether a student with open weights was distilled from a given
+teacher using data-free input synthesis and statistical scores
+\cite{shi2025kddetection}; Rawat \emph{et al.} detect distillation in language models
+relative to reference models \cite{rawat2026reference}; Chen and Du cast distillation
+inference as a likelihood-ratio test calibrated with shadow models and note that the cost
+of training those shadow models is the main obstacle \cite{chen2026inference}; and
+antidistillation fingerprinting bridges the two families by planting fingerprints that a
+student is likely to learn \cite{xu2026adfp}. A common thread is the need for a
+calibrated null hypothesis built from models that are \emph{not} derived from the
+teacher. Our experiments make that need concrete for a small, transparent benchmark and
+show what happens when the reference models are chosen badly.
+
+\section{Threat Model and Setting}
+
+\subsection{Parties}
+
+The \emph{owner} serves a classifier $f_T$ through an API that returns a probability
+vector over $K$ classes. The \emph{attacker} sends at most $Q$ inputs from a pool it
+controls, keeps the answers and trains a student $f_S$ with a recipe of its choice. The
+attacker may know that a watermark exists and how it works, but not the key. Later, the
+owner can query a \emph{suspect} model as a black box on chosen inputs and observe its
+top-1 labels. The owner may also train, or obtain, \emph{reference} models that are known
+to be independent of $f_T$. A third party, such as an auditor or a court, must be able to
+re-run the owner's analysis.
+
+\subsection{The course benchmark}
+
+We reimplemented the course's distillation benchmark from its specification and checked
+every step against the official course code: the split of MNIST, the secret label
+permutation, the teacher's images, labels and output probabilities all match exactly.
+The teacher is a scikit-learn multilayer perceptron with hidden layers of 256 and 128
+units trained on 8{,}000 images with permuted labels; it reaches 95.0\% accuracy on a
+hidden test set of 2{,}000 images. The attacker may query 500 of 1{,}000 pool images.
+The course scores an attack by its label agreement with the teacher on the hidden test
+set (80\%) and the agreement of its probabilities (20\%). Its baseline defence adds
+Gaussian noise to the answers and replaces 9\% of them with a distribution dominated by
+a random wrong class.
+
+\subsection{The attacker's recipe}
+
+The attack we use is the one from our platform submission: a convolutional student with
+about 0.1M parameters, trained for 60 epochs with AdamW and a one-cycle learning-rate
+schedule, a distillation loss (the KL divergence from the returned probabilities to the
+student's distribution at temperature $T=4$) plus 0.3 times a cross-entropy loss on the
+teacher's top-1 labels, and random affine jitter (up to $\pm10^\circ$ rotation,
+$\pm10\%$ scale and $\pm2$ pixel shift) applied to each training batch. Without any defence
+it reaches 94.4\% mean label agreement over ten seeds in our reimplementation, close to
+the teacher's own accuracy. In the experiments we vary one part of this recipe at a time.
+
+\subsection{What counts as proof}
+
+We treat provenance as a hypothesis test. Under the null hypothesis the suspect is
+independent of the owner's API; under the alternative it was trained on the API's
+answers. A check is useful only if its false-positive rate under the null is controlled
+\emph{for the kind of independent models that exist in practice}. This is the weak point
+of most informal arguments: two models that were trained on similar data with similar
+architectures will agree with each other often, and will often be wrong on the same hard
+inputs, without any copying. We therefore evaluate every check against innocent models
+from three families (Section~\ref{sec:setup}).
+
+\section{What a Student Inherits: Natural Fingerprints}
+\label{sec:natural}
+
+A distilled student is trained to reproduce its teacher's outputs, so it should inherit
+three things: the teacher's correct answers, the teacher's mistakes, and the teacher's
+particular way of being uncertain. Only the last two can carry provenance, because every
+good model shares the first.
+
+\textbf{Agreement.} The fraction of inputs on which suspect and owner give the same label
+is what the course benchmark optimises. It cannot carry provenance in a well-posed task:
+any accurate model agrees with an accurate teacher on almost every input.
+
+\textbf{Shared errors.} On inputs with known labels, the owner's mistakes are informative:
+an independent model is unlikely to make the same wrong prediction, while a copy that was
+trained to match the owner should repeat it. The \texttt{shared\_errors} check counts how
+often the suspect gives the owner's wrong label on the owner's mistakes, and compares this
+rate with the same rate for each reference model, giving both an exact binomial p-value
+against the reference rate and an empirical rank among the references.
+
+\textbf{Idiosyncrasy.} A stricter version selects probes on which the owner disagrees with
+the majority of a first group of reference models, whether the owner is right or wrong,
+and measures the null rate on a second, disjoint group so that the same models are not
+used to choose the probes and to calibrate the test. The suspect is flagged if it sides
+with the owner on these probes significantly more often than the calibration references
+do, and more often than all of them.
+
+Both checks need no preparation and work on models that were stolen before anybody
+thought about watermarks. Their weakness is the reference panel: they compare the suspect
+with models that the owner believes to be independent, and the answer can only be as good
+as that belief.
+
+\section{A Keyed Watermark for Prediction APIs}
+\label{sec:watermark}
+
+The owner can instead create the evidence it will need. The watermark wraps the API: it
+receives a batch of inputs and the model's probabilities, and changes the answers for a
+small, key-selected share of them. The design follows DAWN \cite{szyller2021dawn} and
+fixes the details needed for a reproducible tool.
+
+\textbf{Selection.} For each input $x$ we compute a canonical digest $d(x)$: SHA-256 over
+a version tag, the input's shape and its values quantised to 8 bits, so that the same
+image sent as float32 or float64, or with rounding noise, gives the same digest. The key
+$k$ then gives $m = \mathrm{HMAC\text{-}SHA256}(k, d(x))$. The input is marked if the first
+eight bytes of $m$, read as an integer and divided by $2^{64}$, fall below the marking
+rate $r$. Because the decision depends only on the key and the input, the same input
+always receives the same answer, which defeats attackers who simply ask again, and the
+owner can rebuild the complete trigger set later from the query log and the key, without
+storing the marked answers.
+
+\textbf{Planted label.} For a marked input whose true top-1 label is $y$, the planted
+label is $y' = (y + 1 + (u \bmod (K-1))) \bmod K$, where $u$ is read from the next four
+bytes of $m$. It is never equal to $y$ and, without the key, it looks uniformly random
+over the other classes.
+
+\textbf{Answer shape.} In \emph{dominant} mode the marked answer gives $y'$ a probability
+of 0.9 and spreads the rest evenly, which is what the course's noise defence does. Such
+answers have a perfectly flat tail and are easy to spot and drop. In \emph{swap} mode the
+probabilities of $y$ and $y'$ are exchanged, so the answer keeps the shape and confidence
+of a genuine answer. A cap on the fraction of marked answers bounds the service-quality
+cost even under adversarial query streams.
+
+\textbf{Verification.} The owner queries the suspect on the $n$ trigger inputs and counts
+the matches $s$, the triggers on which the suspect returns the planted label. Under the
+null hypothesis the suspect repeats a planted label with probability $p_0$, and the
+p-value is the exact binomial tail $P[\mathrm{Bin}(n, p_0) \ge s]$. The choice of $p_0$
+matters. \emph{Chance} uses $1/(K-1)$, the probability of hitting the planted label by
+picking uniformly among wrong labels. \emph{Reference} uses the upper 95\% confidence bound
+of the match rate measured on the owner's reference models. The default, \emph{max},
+takes the larger of the two, so the test is never less conservative than either. The
+report also gives the Clopper--Pearson interval of the suspect's match rate.
+
+\section{Implementation: \texttt{distill-trace}}
+
+\texttt{distill-trace} is released under the MIT licence. The core is written in Rust and
+has no dependencies on machine learning frameworks: the watermark, the digest, the exact
+binomial tail and its inverse, the Clopper--Pearson interval, the fingerprint checks and
+the evidence reports, together with a reader and writer for NumPy's \texttt{.npy} and
+\texttt{.npz} formats that refuses pickled objects. A command-line program exposes six
+commands: \texttt{keygen} (a 256-bit key from the operating system, written with owner-only
+permissions), \texttt{mark} (watermark a batch of answers and save the triggers),
+\texttt{triggers} (rebuild the trigger set from a query log), \texttt{verify},
+\texttt{fingerprint} and \texttt{plan} (how many triggers and queries a check needs). It
+exits with 0 for a positive result, 1 for no conclusion and 2 for an error, so it can be
+used from scripts and CI pipelines. Python bindings built with PyO3 expose the same code to
+Python, where the attacker simulation and the experiments live, so the experiments, the
+command-line tool and the library run identical statistics.
+
+Every check produces an evidence record in JSON and Markdown. A record holds a random
+report identifier, the UTC time, the tool version, the SHA-256 of every input file, the
+evidence (counts, rates, intervals, null rate and its source, p-value and decision), a
+verbal strength from ``none'' to ``very strong'', a section called \emph{What this does not
+show}, and the exact command needed to reproduce it. Fingerprint reports carry an extra
+warning, added after the experiments below, that a match measures similarity rather than
+copying. The project has 38 Rust tests and 39 Python tests, run on Linux and Windows in
+continuous integration with Clippy at the strictest warning level.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\textbf{Innocent models.} We trained 25 models that never saw the owner's API, on disjoint
+slices of the 59{,}000 MNIST images that the benchmark does not use, all with the same
+secret label permutation as the teacher. \emph{CNN} innocents (12) use the attacker's
+architecture and recipe, trained on 2{,}000 truly labelled images. \emph{MLP} innocents (7)
+use the owner's own architecture and training recipe on 8{,}000 images of their own: they
+are what a competitor who built the same model independently would have. \emph{Copier}
+innocents (6) are students distilled with the attacker's full recipe and the same 500
+pool images, but from somebody else's MLP: they show what distillation does to a model
+when the teacher is not the owner's. The first six CNNs form the owner's reference panel
+for the watermark; all other innocents are held out as suspects.
+
+\textbf{Experiments.} E1 varies one part of the attack recipe at a time (augmentation
+strength, epochs, distillation temperature, weight of the cross-entropy term, student
+architecture, query budget) against the watermark at a 5\% marking rate in both modes,
+and varies the marking rate for the base recipe. E2 measures false accusations, for the
+watermark and for the natural fingerprints. E3 tests countermeasures that an informed
+attacker would try. E4 asks how many triggers a decision needs. E5 compares the keyed
+watermark with the course's unkeyed random-flip defence used as an accidental watermark.
+Each configuration is run with five seeds; one run takes about ten seconds on a CPU core.
+All runs store the query log and the student's labels, and every statistic is recomputed
+from those files by one analysis script, which the repository contains.
+
+\section{Results}
+
+\subsection{E1: The watermark survives memorisation, not generalisation}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{survival.pdf}
+\caption{Share of planted labels repeated by the stolen copy (mean over five seeds; the
+band spans the minimum and maximum) as one part of the attacker's recipe changes, at a
+5\% marking rate. The dashed line is the null rate $1/9$. Everything else is fixed at the
+recipe of Section III-C (augmentation 1, 60 epochs, 500 queries, $T=4$).}
+\label{fig:survival}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{E1: Watermark at a 5\% marking rate against variations of the attack (five seeds
+each). ``Agr.'' is the copy's label agreement with the teacher, ``Rep.'' the share of
+planted labels the copy repeats, ``Det.'' the runs detected at $\alpha=0.01$ with the
+\emph{max} null.}
+\label{tab:e1}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{3}{c}{dominant} & \multicolumn{3}{c}{swap} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Attack variant & Agr. & Rep. & Det. & Agr. & Rep. & Det. \\
+\midrule
+Base recipe & .930 & .38 & 4/5 & .930 & .44 & 5/5 \\
+No augmentation & .908 & .95 & 5/5 & .900 & .98 & 5/5 \\
+Augmentation 0.5 & .919 & .87 & 5/5 & .916 & .90 & 5/5 \\
+Augmentation 1.5 & .933 & .09 & 0/5 & .932 & .11 & 0/5 \\
+Augmentation 2.0 & .930 & .05 & 0/5 & .928 & .06 & 0/5 \\
+15 epochs & .919 & .02 & 0/5 & .920 & .01 & 0/5 \\
+30 epochs & .932 & .05 & 0/5 & .932 & .05 & 0/5 \\
+120 epochs & .925 & .82 & 5/5 & .919 & .89 & 5/5 \\
+$T=1$ & .927 & .66 & 5/5 & .928 & .68 & 5/5 \\
+$T=10$ & .931 & .23 & 2/5 & .930 & .23 & 0/5 \\
+No CE term & .932 & .35 & 3/5 & .929 & .38 & 5/5 \\
+CE weight 1.0 & .929 & .43 & 5/5 & .927 & .47 & 5/5 \\
+MLP student & .916 & .15 & 0/5 & .917 & .16 & 0/5 \\
+250 queries & .916 & .40 & 1/5 & .912 & .42 & 2/5 \\
+1000 queries & .943 & .29 & 3/5 & .939 & .35 & 5/5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:e1} and Fig.~\ref{fig:survival} show how much of the watermark each part
+of the recipe lets through. Against the base recipe, the copy repeats 38\% (dominant) and
+44\% (swap) of the planted labels, about four times the null rate of 11\%. With about 24
+triggers this is enough to detect four of five copies in dominant mode and all five in
+swap mode, at a cost to the attacker of 1.4 points of agreement compared with an
+undefended copy (93.0\% instead of 94.4\%).
+
+The striking result is how much the outcome depends on the recipe. Without augmentation
+the copy repeats 95--98\% of the planted labels and the p-value is around $10^{-21}$; at
+augmentation strength 1.5 it repeats 9--11\%, no more than chance, while its agreement with
+the teacher is unchanged or slightly higher. Training length acts in the same direction:
+after 15 or 30 epochs the marks are not repeated at all, after 120 epochs they are
+repeated more than 80\% of the time. A high distillation temperature weakens the mark
+($T=10$: 23\%) and $T=1$ strengthens it (66\%), and an MLP student, which generalises
+differently from the CNN, keeps only 15\%.
+
+These results have a common explanation. A planted label is an isolated contradiction:
+one image whose answer disagrees with the answers for all similar images. A student
+inherits it only by memorising that single example against the pull of its neighbours.
+Anything that makes the student generalise rather than memorise, such as augmentation,
+early stopping, smoothing through a high temperature or an architecture with a different
+inductive bias, also erases the mark, and it does so for free, because the planted labels
+are exactly the answers the attacker did not want. This is the classifier counterpart of
+the removal results for language model watermarks \cite{pan2025watermarks}, but it needs
+no deliberate removal step: an attacker who simply tunes for agreement on held-out data
+may remove the mark by accident.
+
+The marking rate trades evidence for quality. At 1\% only about 5 of the 500 queries are
+marked and no copy is detected; at 2\%, about 11 triggers detect one (dominant) or three
+(swap) of five; at 9\% (41 triggers) all copies are detected with median p-values of
+$3\times10^{-7}$ (dominant) and $4\times10^{-5}$ (swap). Swap mode was at least as strong as
+dominant mode in 13 of the 15 variants (the two exceptions are the short training runs,
+where neither mode survives), even though its marked answers are less confident, because the student learns the planted label as a plausible second choice
+rather than as an outlier.
+
+\subsection{E2: False accusations}
+
+\textbf{Watermark.} We tested every held-out innocent model against every one of the 180
+trigger sets of E1: 3{,}420 tests. None was positive, and the smallest p-value among them
+was 0.65. Innocent models almost never give a planted label, because a planted label is a
+wrong answer that no model trained on correct labels has a reason to give. The reference
+panel's match rates were below the chance null, so the \emph{max} rule fell back on chance
+in all runs; using the panel's bound alone would have detected 119 instead of 94 of the
+180 copies without any false positive, but we keep the conservative default.
+
+\begin{table}[t]
+\centering
+\caption{E2: Natural fingerprints. Number of suspects flagged at $\alpha=0.01$ out of $n$,
+and their mean rate (share of the owner's errors, resp.\ idiosyncratic choices, repeated).}
+\label{tab:e2}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Reference panel & Suspects & Shared errors & Idiosyncrasy \\
+\midrule
+CNNs only & copies ($n=15$) & 10 \;(.41) & 11 \;(.31) \\
+          & CNN innocents (6) & 0 \;(.22) & 0 \;(.13) \\
+          & MLP innocents (3) & \textbf{3} \;(.60) & \textbf{3} \;(.52) \\
+          & copier innocents (4) & \textbf{2} \;(.34) & \textbf{2} \;(.23) \\
+\midrule
+Diverse   & copies ($n=15$) & 1 \;(.41) & 0 \;(.24) \\
+          & CNN innocents (6) & 0 \;(.22) & 0 \;(.09) \\
+          & MLP innocents (3) & \textbf{2} \;(.60) & \textbf{1} \;(.50) \\
+          & copier innocents (4) & 0 \;(.34) & 0 \;(.17) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Natural fingerprints.} Table~\ref{tab:e2} shows the fingerprint checks on the 15
+undefended copies (positives) and on the innocents that were not used as references
+(negatives), with two reference panels. With a panel of CNNs only, which looks
+reasonable because the suspect is a CNN, both checks flag most copies, but they also flag
+all three innocent MLPs and half of the copier innocents. The innocent MLPs repeat 60\% of
+the owner's errors, compared with 41\% for the real copies: models that were trained the
+same way as the owner, on different data, inherit its mistakes more than a model that was
+distilled from it. With a diverse panel that contains MLPs and copiers, the false
+positives drop, but so do the detections: idiosyncrasy flags no copy at all and still
+flags one innocent MLP.
+
+Agreement is even less useful. The CNN innocents agree with the teacher on 95.3\% of the
+hidden test set and the MLP innocents on 95.7\%, more than the copies (94.4\%). On this
+task a stolen model is not more similar to the teacher than an honest one.
+
+The lesson is not that fingerprints never work; methods with crafted probes
+\cite{lukas2021conferrable,shi2025kddetection} and larger models may separate the classes
+better. It is that the behaviour a student inherits from distillation is mostly behaviour
+that \emph{any} model with the same design and data would also have, and a check that does
+not calibrate against such models will accuse them. In our setting, natural fingerprints
+are a screening tool, not evidence.
+
+\subsection{E3: Countermeasures}
+
+\input{e3_table.tex}
+
+\subsection{E4: How many triggers a decision needs}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{power.pdf}
+\caption{Share of random trigger subsets of a given size that lead to a detection at
+$\alpha=0.01$, for copies made with the base recipe at a 5\% marking rate (50 subsets per
+size and run, five runs).}
+\label{fig:power}
+\end{figure}
+
+Because the test is an exact binomial tail, the owner can plan before deploying: given
+the repeat rate it expects from a copy and the null rate, \texttt{distill-trace plan}
+returns the smallest trigger set at which such a copy is expected to be detected, and,
+given the marking rate, the number of attacker queries this requires.
+Table~\ref{tab:plan} gives examples. A copy that repeats 30\% of the planted labels needs
+about 27 triggers at the chance null of $1/9$; at a 5\% marking rate that means about
+540 queries, which is close to the 500 of the course benchmark and explains why the base
+recipe sits at the edge of detection. Copies that memorise (repeat rate 0.8 or more) need
+only 4--5 triggers. Fig.~\ref{fig:power} shows the same on the measured copies: with 16
+triggers drawn from a copy's trigger set, about three in four subsets (swap) and one in
+two (dominant) lead to a detection; the curve is not monotone because the binomial test
+is discrete.
+
+\begin{table}[t]
+\centering
+\caption{E4: Triggers needed for an expected detection at $\alpha=0.01$, and the attacker
+queries this corresponds to at marking rates of 1\%, 5\% and 9\%.}
+\label{tab:plan}
+\input{e4_table.tex}
+\end{table}
+
+\subsection{E5: Keyed marks versus random flips}
+
+\input{e5_text.tex}
+
+\section{Governance: From a p-value to Evidence}
+\label{sec:grc}
+
+A provenance check is used by people who will not re-derive it: a security team that
+decides to escalate, a legal team that decides to send a letter, an auditor who checks
+that a control works. This section describes how the results above translate into
+controls and evidence, and where those controls sit in current frameworks. The mapping is
+our reading of the documents, which were checked against their publishers' pages in
+December 2026.
+
+\subsection{Where model theft sits}
+
+MITRE ATLAS lists the technique as \emph{Extract AI Model} (AML.T0024.002), a sub-technique
+of exfiltration through an AI inference API, with query restriction and telemetry logging
+among the related mitigations \cite{mitreatlas}. The OWASP Machine Learning Security Top
+Ten lists \emph{Model Theft} as ML05:2023 and names watermarking and monitoring among the
+preventive measures \cite{owasp2023ml05}. NIST's AI Risk Management Framework organises
+risk work into the functions Govern, Map, Measure and Manage \cite{nist2023airmf}, and its
+generative AI profile adds information-security risks specific to generative systems
+\cite{nist2024genai}. ISO/IEC 42001 asks for an AI management system with risk treatment,
+operational controls and performance evaluation \cite{iso42001}. The EU AI Act requires
+high-risk systems to be resilient against attempts by unauthorised third parties to alter
+their use or outputs, and lists confidentiality attacks among the threats technical
+solutions should address (Art.~15(5)) \cite{euaiact2024}; it does not name model
+extraction, so classifying distillation through an API as a confidentiality attack is an
+interpretation.
+
+\subsection{Controls}
+
+Our results suggest five controls. (C1) The API's answers pass through the keyed
+watermark at a low rate in swap mode, with a cap on the share of marked answers. (C2) The
+key is generated by the tool, held in a secrets manager and rotated; old keys are kept for
+verification. (C3) The query log keeps, for each request, the account, the time and the
+input digest, for as long as a claim could be made; with the key, the trigger set can be
+rebuilt from this log alone. (C4) Every verification runs against a panel of reference
+models that the organisation controls, including models built the way the owner builds
+its own, with the conservative \emph{max} null. (C5) A positive result is reviewed by a
+second person who re-runs the reproduce command in the report before it leaves the
+organisation. In NIST terms, C1--C3 belong to Manage, C4 is a Measure activity with a
+measured false-positive rate, and C5 is part of Govern. The repository contains these
+controls, a risk register and the mapping in a form an auditor can use.
+
+\subsection{What the evidence does not show}
+
+Each evidence report ends with a list of limits, and we consider it the most important
+part of the report. A positive watermark test shows that the suspect behaves like a model
+trained on the API's answers. It does not show who sent the queries, that a contract was
+breached, or that no intermediary was involved, since a copy of a copy inherits the marks
+too. A negative test does not show innocence: E1 shows that ordinary training choices can
+remove the mark. And a fingerprint match, as E2 shows, measures similarity; the report
+says so in those words. Writing these limits into the artefact itself, rather than leaving
+them to the analyst, keeps a statistical result from becoming a stronger claim as it moves
+through an organisation.
+
+\section{Limitations and Ethics}
+
+Our benchmark is small: MNIST, a 10-class problem, a teacher of moderate accuracy and a
+budget of 500 queries. The qualitative findings (marks are inherited through
+memorisation; same-design models share mistakes) are plausible beyond this setting, but
+the numbers are not. We studied one family of watermarks and two fingerprint checks; we did
+not evaluate crafted-probe fingerprints \cite{lukas2021conferrable}, dataset inference
+\cite{maini2021dataset} or distillation detectors that need the suspect's weights
+\cite{shi2025kddetection}. Our attacker optimises agreement and does not try to detect
+triggers by asking about neighbouring inputs; such an attacker, and a
+distributed attacker who splits queries across many accounts, deserve separate study.
+
+The watermark deliberately returns wrong answers to some legitimate users. At the rates
+we recommend this affects 1--5\% of answers, which is comparable with the course's own
+noise defence, but an owner should disclose the practice in its terms of service and
+should not use it where a wrong answer can cause harm, such as medical or safety
+decisions. The attack code in the repository reproduces a course exercise on a public
+dataset; it does not target any real service.
+
+\section{Conclusion}
+
+Distillation through a prediction API cannot be stopped by the answers alone, but it can
+often be proven. What a student inherits from its teacher without preparation, its
+agreement and its mistakes, is inherited just as much by models that were built the same
+way, so natural fingerprints measure similarity and should not be presented as proof of
+copying. A keyed watermark planted in the API's answers produced no false accusation in
+3{,}420 tests and identified the attack we had built for the course, but it is inherited
+only through memorisation. An attacker who trains for generalisation can lose it without
+trying, and one who drops the answers its own model finds least plausible removes it on
+purpose, with one extra training run. Theft through an API can therefore be proven
+against careless attackers, not against careful ones, and making planted labels harder to
+tell apart from genuine but surprising answers is the open problem. The practical consequence for an owner is a set of controls rather than a
+single defence: mark answers, keep the query log, calibrate against realistic innocent
+models, plan the number of triggers, and report results with their limits.
+\texttt{distill-trace} packages these steps as an open-source tool.
+
+\section*{Acknowledgment}
+
+The benchmark specification and reference code were provided by the course \emph{AI
+Security and Ethics} at Beijing Institute of Technology; the reference code is not
+redistributed. Code assistance from an AI model (Claude Opus 5.5) was used while writing
+the software, as declared in the accompanying open-source report.
+
+\section*{Code Availability}
+
+\url{https://github.com/CrackedOnTiti/distill-trace}, MIT licence. The analysis behind
+every table and figure is reproduced by \texttt{experiments/grids.py} followed by
+\texttt{experiments/analysis.py}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
