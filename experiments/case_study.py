@@ -25,8 +25,9 @@ CLI = shutil.which("distill-trace") or "distill-trace"
 
 
 def cli(*args: str) -> int:
-    print("$ distill-trace", " ".join(a if "/" not in a else Path(a).name for a in args))
-    res = subprocess.run([CLI, *args], capture_output=True, text=True, check=False)
+    """Run the CLI inside OUT, so reports name the files relative to that folder."""
+    print("$ distill-trace", " ".join(args))
+    res = subprocess.run([CLI, *args], capture_output=True, text=True, check=False, cwd=OUT)
     print(res.stdout + res.stderr, end="")
     return res.returncode
 
@@ -54,17 +55,17 @@ def main() -> int:
     rc = cli(
         "triggers",
         "--key",
-        str(OUT / "owner.key"),
+        "owner.key",
         "--inputs",
-        str(OUT / "log_x.npy"),
+        "log_x.npy",
         "--probs",
-        str(OUT / "log_p.npy"),
+        "log_p.npy",
         "--rate",
         "0.05",
         "--mode",
         "swap",
         "--out",
-        str(OUT / "triggers.npz"),
+        "triggers.npz",
         "--force",
     )
     if rc != 0:
@@ -79,24 +80,24 @@ def main() -> int:
     refs = []
     for n in innocents.PANEL:
         np.save(OUT / f"ref_{n}.npy", inn[n]["pool"][trig_idx])
-        refs.append(str(OUT / f"ref_{n}.npy"))
+        refs.append(f"ref_{n}.npy")
 
     codes = {}
     for who in ("copy", "innocent"):
         codes[who] = cli(
             "verify",
             "--triggers",
-            str(OUT / "triggers.npz"),
+            "triggers.npz",
             "--suspect",
-            str(OUT / f"suspect_{who}.npy"),
+            f"suspect_{who}.npy",
             "--reference",
             *refs,
             "--num-classes",
             "10",
             "--json",
-            str(OUT / f"evidence_{who}.json"),
+            f"evidence_{who}.json",
             "--report",
-            str(OUT / f"evidence_{who}.md"),
+            f"evidence_{who}.md",
             "--force",
         )
     print("exit codes:", codes)
