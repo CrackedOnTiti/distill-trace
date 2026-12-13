@@ -1,0 +1,167 @@
+//! End-to-end runs of the binary on generated .npy files.
+
+use std::path::Path;
+use std::process::Command;
+
+use distill_trace_core::npy::{load_npz, save_npy, Array};
+
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_distill-trace"))
+}
+
+fn fixture(dir: &Path) {
+    let mut s = 7u64;
+    let mut next = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let n = 500;
+    let x: Vec<f64> = (0..n * 16).map(|_| next()).collect();
+    let mut p = Vec::new();
+    for _ in 0..n {
+        let row: Vec<f64> = (0..10).map(|_| next().powi(4) + 1e-4).collect();
+        let t: f64 = row.iter().sum();
+        p.extend(row.iter().map(|v| v / t));
+    }
+    save_npy(&dir.join("x.npy"), &Array::f64(vec![n, 4, 4], x)).unwrap();
+    save_npy(&dir.join("p.npy"), &Array::f64(vec![n, 10], p)).unwrap();
+}
+
+fn run(args: &[&str]) -> (i32, String) {
+    let out = bin().args(args).output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr),
+    )
+}
+
+#[test]
+fn mark_verify_round_trip() {
+    let d = tempfile::tempdir().unwrap();
+    let p = |f: &str| d.path().join(f).to_string_lossy().to_string();
+    fixture(d.path());
+    assert_eq!(run(&["keygen", "--out", &p("key")]).0, 0);
+    let (code, out) = run(&[
+        "mark",
+        "--key",
+        &p("key"),
+        "--inputs",
+        &p("x.npy"),
+        "--probs",
+        &p("p.npy"),
+        "--rate",
+        "0.08",
+        "--out",
+        &p("ans.npy"),
+        "--triggers",
+        &p("t.npz"),
+    ]);
+    assert_eq!(code, 0, "{out}");
+
+    let t = load_npz(&d.path().join("t.npz"), &["planted", "true"]).unwrap();
+    let planted = t[0].labels().unwrap();
+    let truth = t[1].labels().unwrap();
+    assert!(planted.len() > 10);
+    let copy: Vec<i64> = planted
+        .iter()
+        .zip(&truth)
+        .enumerate()
+        .map(|(i, (a, b))| if i % 2 == 0 { *a } else { *b })
+        .collect();
+    save_npy(
+        &d.path().join("copy.npy"),
+        &Array::i64(vec![copy.len()], copy),
+    )
+    .unwrap();
+    save_npy(
+        &d.path().join("inn.npy"),
+        &Array::i64(vec![truth.len()], truth),
+    )
+    .unwrap();
+
+    let (code, out) = run(&[
+        "verify",
+        "--triggers",
+        &p("t.npz"),
+        "--suspect",
+        &p("copy.npy"),
+        "--reference",
+        &p("inn.npy"),
+        "--num-classes",
+        "10",
+        "--report",
+        &p("ev.md"),
+        "--json",
+        &p("ev.json"),
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let md = std::fs::read_to_string(d.path().join("ev.md")).unwrap();
+    assert!(md.contains("watermark detected") && md.contains("What this does not show"));
+    let (code, _) = run(&[
+        "verify",
+        "--triggers",
+        &p("t.npz"),
+        "--suspect",
+        &p("inn.npy"),
+        "--num-classes",
+        "10",
+    ]);
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn refuses_to_clobber() {
+    let d = tempfile::tempdir().unwrap();
+    let p = |f: &str| d.path().join(f).to_string_lossy().to_string();
+    fixture(d.path());
+    run(&["keygen", "--out", &p("key")]);
+    assert_eq!(run(&["keygen", "--out", &p("key")]).0, 2);
+    let (code, out) = run(&[
+        "mark",
+        "--key",
+        &p("key"),
+        "--inputs",
+        &p("x.npy"),
+        "--probs",
+        &p("p.npy"),
+        "--out",
+        &p("p.npy"),
+        "--triggers",
+        &p("t.npz"),
+        "--force",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("refusing to overwrite an input file"));
+}
+
+#[test]
+fn bad_input_is_an_error_not_a_panic() {
+    let d = tempfile::tempdir().unwrap();
+    let p = |f: &str| d.path().join(f).to_string_lossy().to_string();
+    std::fs::write(d.path().join("junk.npy"), b"not numpy").unwrap();
+    std::fs::write(d.path().join("key"), "zz\n").unwrap();
+    let (code, out) = run(&[
+        "mark",
+        "--key",
+        &p("key"),
+        "--inputs",
+        &p("junk.npy"),
+        "--probs",
+        &p("junk.npy"),
+        "--out",
+        &p("a.npy"),
+        "--triggers",
+        &p("t.npz"),
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.starts_with("error:"), "{out}");
+}
+
+#[test]
+fn plan_prints_a_number() {
+    let (code, out) = run(&["plan", "--hit-rate", "0.3", "--null-rate", "0.111"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("triggers"));
+}

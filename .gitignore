@@ -15,3 +15,6 @@ data/
 runs/
 *.pt
 *.npz
+
+# Rust
+target/

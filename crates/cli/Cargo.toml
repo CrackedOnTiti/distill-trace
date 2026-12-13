@@ -1,0 +1,19 @@
+[package]
+name = "distill-trace"
+description = "Command line for distill-trace: watermark an API, verify a suspect, write evidence reports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "distill-trace"
+path = "src/main.rs"
+
+[dependencies]
+distill-trace-core = { path = "../core", features = ["cli"] }
+
+[dev-dependencies]
+tempfile = "3"
