@@ -26,7 +26,7 @@ struct Watermark {
 #[pymethods]
 impl Watermark {
     #[new]
-    #[pyo3(signature = (key, rate=0.05, max_rate=0.10, dominant=0.9, mode="dominant", quantize=Some(255)))]
+    #[pyo3(signature = (key, rate=0.05, max_rate=0.10, dominant=0.9, mode="swap", quantize=Some(255)))]
     fn new(
         key: &[u8],
         rate: f64,
