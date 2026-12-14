@@ -17,6 +17,8 @@ afterwards that a suspect model was distilled from yours, and how sure can you b
 - **evidence reports**: JSON and Markdown with input hashes, the decision, its strength,
   what the result does *not* show, and the command to reproduce it
 - **planning**: how many triggers and attacker queries a check needs
+- **a local web page** (`distill-trace serve`): the same checks and reports in a
+  browser, with a built-in demo case
 
 It comes with the experiments of the accompanying paper, *Theft You Can't Stop, Theft
 You Can Prove: What Distilled Students Inherit From Their Teachers*, run on the
@@ -79,6 +81,32 @@ success, `1` no conclusion, `2` error. Outputs are never overwritten without `--
 Defaults follow the paper: swap mode, a 5% marking rate capped at 10% of answers,
 inputs hashed after 8-bit quantisation, and a `max` null (the stricter of chance and the
 reference models' 95% upper bound).
+
+## Web page
+
+```bash
+distill-trace serve                # opens http://127.0.0.1:8080/ in your browser
+distill-trace serve --port 0 --no-open
+```
+
+![Verify page with the demo case](docs/web.png)
+
+The same binary serves a page with the four checks (verify, fingerprint, watermark, plan).
+Drop in the same `.npy` / `.npz` files the command line takes; each result shows the
+decision, the p-value, the match rates against the null and the reference models, what
+the result does not show, the input hashes and the command that reproduces it, and offers
+the JSON and Markdown evidence files for download. **Demo case** loads the paper's case
+study (a stolen copy, an innocent model, six reference models, the owner's query log and
+key), so you can see a detection without any files of your own.
+
+There is nothing else to install: no Docker, no Node, no Python. The page, its script
+and the demo are built into the binary and load nothing from the internet. The server
+listens on 127.0.0.1 only, keeps the files you choose in memory, writes nothing to disk,
+and refuses API calls that lack the page's session token or come through another host
+name (see `SECURITY.md`). Stop it with Ctrl+C.
+
+The demo uses 500 MNIST digits (Y. LeCun, C. Cortes and C. J. C. Burges, CC BY-SA 3.0)
+and a public key: never use that key for real.
 
 ## Python
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 (2026-12-15)
+
+- `distill-trace serve`: the checks in a local web page (verify, fingerprint, watermark,
+  plan), with the same evidence reports as the command line, a match-rate chart, the
+  reproduce command for every result, and the paper's case study built in as a demo.
+  Loopback only, files kept in memory, session token and Host checks on every API call
+- `.npy` files that are too short now fail with "not a .npy file"
+- Release workflow: notes come from the tag message without a checkout
+
 ## 1.0.0 (2026-12-13)
 
 First release, submitted with the course paper.
