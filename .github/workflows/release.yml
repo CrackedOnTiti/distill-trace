@@ -89,6 +89,11 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
           else
+            # --notes-from-tag needs a checkout, which this job does not have: read the
+            # annotated tag's message through the API, or fall back to a plain line
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha || true)
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .message > notes.md 2>/dev/null \
+              || echo "distill-trace ${TAG#v}" > notes.md
             gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" \
-              --title "distill-trace ${TAG#v}" --notes-from-tag --verify-tag
+              --title "distill-trace ${TAG#v}" --notes-file notes.md --verify-tag
           fi
