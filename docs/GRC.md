@@ -33,7 +33,7 @@ clause names are quoted loosely; read the source before citing them in an audit.
 
 | ID | Control | Owner | Evidence | Tested by |
 |---|---|---|---|---|
-| C1 | Answers from the prediction API go through the keyed watermark (rate 1–5%, swap mode) | ML platform | Service config, `n_marked / n_answered` metric | `tests/`, E1, E5 |
+| C1 | Answers from the prediction API go through the keyed watermark (rate 1 to 5%, swap mode) | ML platform | Service config, `n_marked / n_answered` metric | `tests/`, E1, E5 |
 | C2 | The watermark key is generated with `distill-trace keygen`, stored in the secrets manager, never in code or logs, rotated yearly; old keys kept for verification | Security | Key inventory, access log | Manual review |
 | C3 | The query log keeps, per request, the account, time and input digest (SHA-256), for at least as long as a claim could be brought | ML platform + Legal | Retention policy, log samples | `distill-trace triggers` rebuilds the trigger set from the log |
 | C4 | Each verification is run against a reference panel of independently trained models the organisation controls, with the null set to `max` | ML security | Evidence report (JSON + Markdown) with input hashes | E2 |
@@ -42,7 +42,7 @@ clause names are quoted loosely; read the source before citing them in an audit.
 
 ## Risk register (extract)
 
-Likelihood and impact on a 1–5 scale; the residual column assumes C1–C5 are in place.
+Likelihood and impact on a 1 to 5 scale; the residual column assumes C1 to C5 are in place.
 
 | Risk | L | I | Inherent | Treatment | Residual |
 |---|---|---|---|---|---|
