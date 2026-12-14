@@ -227,17 +227,35 @@ pub fn save_npy(path: &Path, a: &Array) -> Result<()> {
 pub fn load_npz(path: &Path, names: &[&str]) -> Result<Vec<Array>> {
     let f =
         std::fs::File::open(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-    let mut z =
-        zip::ZipArchive::new(f).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+    read_npz(f, names).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+}
+
+/// Read named arrays from an `.npz` archive held in memory.
+pub fn read_npz<R: Read + Seek>(r: R, names: &[&str]) -> Result<Vec<Array>> {
+    let mut z = zip::ZipArchive::new(r).map_err(|e| Error::new(e.to_string()))?;
     names
         .iter()
         .map(|n| {
             let entry = z
                 .by_name(&format!("{n}.npy"))
-                .map_err(|_| Error::new(format!("{}: no array named {n:?}", path.display())))?;
+                .map_err(|_| Error::new(format!("no array named {n:?}")))?;
             read_npy(entry)
         })
         .collect()
+}
+
+/// One array as `.npy` bytes.
+pub fn npy_bytes(a: &Array) -> Result<Vec<u8>> {
+    let mut v = Vec::new();
+    write_npy(&mut v, a)?;
+    Ok(v)
+}
+
+/// Named arrays as `.npz` bytes.
+pub fn npz_bytes(arrays: &[(&str, &Array)]) -> Result<Vec<u8>> {
+    let mut c = std::io::Cursor::new(Vec::new());
+    save_npz_to(&mut c, arrays)?;
+    Ok(c.into_inner())
 }
 
 pub fn save_npz(path: &Path, arrays: &[(&str, &Array)]) -> Result<()> {
