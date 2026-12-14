@@ -50,6 +50,10 @@ pub struct Report {
     pub reproduce: String,
 }
 
+pub fn sha256_bytes(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
 pub fn sha256_file(path: &Path) -> Result<String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;
@@ -127,9 +131,19 @@ pub fn build(
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    Ok(build_from(evidence, inputs, command, extra_limits))
+}
+
+/// Same as [`build`], for inputs already hashed (files held in memory by the web page).
+pub fn build_from(
+    evidence: Evidence,
+    inputs: Vec<InputFile>,
+    command: &str,
+    extra_limits: &[String],
+) -> Report {
     let mut limitations: Vec<String> = extra_limits.to_vec();
     limitations.extend(STANDARD_LIMITS.iter().map(|s| s.to_string()));
-    Ok(Report {
+    Report {
         report_id: uuid_v4(),
         generated_utc: utc_now(),
         tool: format!("distill-trace {}", env!("CARGO_PKG_VERSION")),
@@ -139,7 +153,16 @@ pub fn build(
         evidence,
         limitations,
         reproduce: command.into(),
-    })
+    }
+}
+
+/// Limits that apply to a check beyond the standard ones.
+pub fn extra_limits(check: &str) -> Vec<String> {
+    if check == "watermark" {
+        vec![]
+    } else {
+        vec![FINGERPRINT_LIMIT.to_string()]
+    }
 }
 
 fn fmt_p(p: f64) -> String {

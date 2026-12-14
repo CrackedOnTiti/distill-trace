@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dt-token" content="{{TOKEN}}">
+<title>distill-trace</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="9" cy="16" r="5" fill="none" stroke="currentColor" stroke-width="2.4"/>
+      <circle cx="24" cy="9" r="3.4" fill="currentColor"/>
+      <circle cx="24" cy="23" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M13.6 13.8 20.6 10.4M13.6 18.2l7 3.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span class="name">distill-trace</span>
+    <span class="chip">v{{VERSION}}</span>
+  </div>
+  <div class="local" title="The server listens on 127.0.0.1 only. Files are checked in memory and never written to disk.">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    Local only: nothing leaves this machine
+  </div>
+</header>
+
+<div class="shell">
+<nav class="side" aria-label="Checks">
+  <a href="#verify" data-tab="verify"><b>Verify</b><span>Did a suspect learn your watermark?</span></a>
+  <a href="#fingerprint" data-tab="fingerprint"><b>Fingerprint</b><span>Compare mistakes, no watermark needed</span></a>
+  <a href="#watermark" data-tab="watermark"><b>Watermark</b><span>Mark API answers, rebuild triggers</span></a>
+  <a href="#plan" data-tab="plan"><b>Plan</b><span>How many triggers a check needs</span></a>
+  <p class="side-note">Same checks, same reports as the command line. Every result comes with the command that reproduces it.</p>
+</nav>
+
+<main>
+<!-- VERIFY -->
+<section class="panel" id="verify" hidden>
+  <div class="head">
+    <div>
+      <h1>Verify a suspect</h1>
+      <p class="lead">Ask the suspect model for labels on your trigger inputs, then test whether it repeats the labels your API planted far more often than an independent model would.</p>
+    </div>
+    <div class="demo">
+      <span>Demo case</span>
+      <button class="ghost" data-demo="copy">Stolen copy</button>
+      <button class="ghost" data-demo="innocent">Innocent model</button>
+    </div>
+  </div>
+  <div class="cols">
+    <form class="card inputs" data-form="verify" novalidate>
+      <h2>Inputs</h2>
+      <div class="slot" data-slot="triggers" data-accept=".npz">
+        <label>Trigger set</label>
+        <small>.npz written by <code>mark</code> or <code>triggers</code></small>
+      </div>
+      <div class="slot" data-slot="suspect" data-accept=".npy">
+        <label>Suspect answers</label>
+        <small>.npy of the suspect's labels (or probabilities) on the trigger inputs</small>
+      </div>
+      <div class="slot" data-slot="references" data-accept=".npy" data-multiple>
+        <label>Reference models <em>optional</em></label>
+        <small>Same, for independent models you control. They set a realistic null rate.</small>
+      </div>
+      <div class="row">
+        <div class="field"><label for="v-k">Classes</label><input id="v-k" name="num_classes" type="number" min="2" value="10"></div>
+        <div class="field"><label for="v-a">Threshold &alpha;</label><input id="v-a" name="alpha" type="number" min="0.000001" max="0.5" step="any" value="0.01"></div>
+      </div>
+      <div class="field">
+        <label for="v-null">Null hypothesis</label>
+        <select id="v-null" name="null" aria-describedby="v-null-h">
+          <option value="max">Stricter of chance and references</option>
+          <option value="chance">Chance: 1 / (classes - 1)</option>
+          <option value="reference">References: their 95% upper bound</option>
+        </select>
+        <small id="v-null-h">The stricter null is the default of the command line and the one used in the paper.</small>
+      </div>
+      <button class="primary" type="submit">Run check</button>
+    </form>
+    <div class="out" data-out="verify">
+      <div class="empty">
+        <p><b>No result yet.</b></p>
+        <p>Choose the files on the left, or load the demo case: a model distilled from a watermarked API in the paper's case study, and an innocent model of a different design.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FINGERPRINT -->
+<section class="panel" id="fingerprint" hidden>
+  <div class="head">
+    <div>
+      <h1>Natural fingerprint</h1>
+      <p class="lead">No watermark needed: check whether the suspect shares your model's unusual mistakes, calibrated against reference models.</p>
+    </div>
+  </div>
+  <div class="caution">
+    <b>Similarity is not copying.</b> In our experiments, models built with the same design and recipe as the owner's shared its mistakes about as often as distilled copies. A match is a reason to investigate, not proof. Include such models in the reference panel, and prefer a keyed watermark as evidence.
+  </div>
+  <div class="cols">
+    <form class="card inputs" data-form="fingerprint" novalidate>
+      <h2>Inputs</h2>
+      <div class="seg" role="radiogroup" aria-label="Method">
+        <label><input type="radio" name="method" value="idiosyncrasy" checked><span>Idiosyncrasy</span></label>
+        <label><input type="radio" name="method" value="shared-errors"><span>Shared errors</span></label>
+      </div>
+      <p class="hint" data-show="idiosyncrasy">Probes where your model disagrees with most selection models; the suspect is tested on agreeing with you there.</p>
+      <p class="hint" data-show="shared-errors" hidden>Probes your model gets wrong; the suspect is tested on making the same wrong guess.</p>
+      <div class="slot" data-slot="owner" data-accept=".npy"><label>Your model's answers</label><small>.npy of labels on the probe set</small></div>
+      <div class="slot" data-slot="suspect" data-accept=".npy"><label>Suspect answers</label><small>.npy of labels on the same probes</small></div>
+      <div class="slot" data-slot="select" data-accept=".npy" data-multiple data-show="idiosyncrasy"><label>Selection models</label><small>Used only to choose the probes. Keep them apart from the references.</small></div>
+      <div class="slot" data-slot="labels" data-accept=".npy" data-show="shared-errors" hidden><label>True labels</label><small>.npy of the probes' correct labels</small></div>
+      <div class="slot" data-slot="references" data-accept=".npy" data-multiple><label>Reference models</label><small>Independent models that measure the null rate.</small></div>
+      <div class="row">
+        <div class="field"><label for="f-a">Threshold &alpha;</label><input id="f-a" name="alpha" type="number" min="0.000001" max="0.5" step="any" value="0.01"></div>
+        <div class="field" data-show="idiosyncrasy"><label for="f-m">Min. agreement</label><input id="f-m" name="min_agree" type="number" min="0" max="1" step="any" value="0.5"></div>
+      </div>
+      <button class="primary" type="submit">Run check</button>
+    </form>
+    <div class="out" data-out="fingerprint">
+      <div class="empty">
+        <p><b>No result yet.</b></p>
+        <p>The built-in demo covers the watermark only. Fingerprints need answers from several models on the same probes, which you export from your own experiments.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- WATERMARK -->
+<section class="panel" id="watermark" hidden>
+  <div class="head">
+    <div>
+      <h1>Watermark</h1>
+      <p class="lead">A secret key picks a small share of queries and changes the label returned for them. The same key and the query log rebuild the trigger set at any time.</p>
+    </div>
+    <div class="demo">
+      <span>Demo case</span>
+      <button class="ghost" data-demo="log">Owner's query log</button>
+    </div>
+  </div>
+  <div class="cols">
+    <form class="card inputs" data-form="watermark" novalidate>
+      <h2>Inputs</h2>
+      <div class="seg" role="radiogroup" aria-label="Task">
+        <label><input type="radio" name="task" value="rebuild" checked><span>Rebuild triggers</span></label>
+        <label><input type="radio" name="task" value="mark"><span>Mark answers</span></label>
+      </div>
+      <div class="slot" data-slot="key" data-accept=".key,.txt,.hex">
+        <label>Key <button type="button" class="link" data-action="keygen">Generate a new key</button></label>
+        <small>Hex key file from <code>keygen</code>. It is sent to this local process only.</small>
+      </div>
+      <div class="slot" data-slot="inputs" data-accept=".npy"><label>Query inputs</label><small>.npy, in query order, values in [0, 1]</small></div>
+      <div class="slot" data-slot="probs" data-accept=".npy"><label>Raw probabilities</label><small>.npy (N, K): your model's answers before marking</small></div>
+      <div class="row">
+        <div class="field"><label for="w-r">Mark rate</label><input id="w-r" name="rate" type="number" min="0" max="1" step="any" value="0.05"></div>
+        <div class="field"><label for="w-m">Max. rate</label><input id="w-m" name="max_rate" type="number" min="0" max="1" step="any" value="0.10"></div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="w-mode">Mode</label>
+          <select id="w-mode" name="mode">
+            <option value="swap">Swap</option>
+            <option value="dominant">Dominant</option>
+          </select>
+        </div>
+        <div class="field"><label for="w-q">Quantise</label><input id="w-q" name="quantize" type="number" min="0" value="255"></div>
+      </div>
+      <p class="hint">Swap trades the top class with the planted one, which survives filters that flatten the answers. Dominant gives the planted class a fixed probability.</p>
+      <div class="field" data-show-mode="dominant" hidden><label for="w-d">Planted class probability</label><input id="w-d" name="dominant" type="number" min="0" max="1" step="any" value="0.9"></div>
+      <button class="primary" type="submit">Run</button>
+    </form>
+    <div class="out" data-out="watermark">
+      <div class="empty">
+        <p><b>No result yet.</b></p>
+        <p>Load the demo log to rebuild the case study's 18 triggers from the key alone, then send them straight to Verify.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PLAN -->
+<section class="panel" id="plan" hidden>
+  <div class="head">
+    <div>
+      <h1>Plan a check</h1>
+      <p class="lead">How many triggers you need before a copy can be told apart from an innocent model, and how many attacker queries that takes.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <form class="card inputs" data-form="plan" novalidate>
+      <h2>Assumptions</h2>
+      <div class="field">
+        <label for="p-h">Copy repeat rate <output data-for="p-h"></output></label>
+        <input id="p-h" name="hit_rate" type="range" min="0.01" max="1" step="0.01" value="0.3">
+        <small>Share of planted labels a stolen copy repeats. The paper measured 0.38 to 0.44 for the base attack.</small>
+      </div>
+      <div class="field">
+        <label for="p-n">Null rate <output data-for="p-n"></output></label>
+        <input id="p-n" name="null_rate" type="range" min="0.001" max="0.6" step="0.001" value="0.111">
+        <small>Repeat rate of an innocent model. Chance is 1 / (classes - 1), 0.111 for 10 classes.</small>
+      </div>
+      <div class="row">
+        <div class="field"><label for="p-a">Threshold &alpha;</label><input id="p-a" name="alpha" type="number" min="0.000001" max="0.5" step="any" value="0.01"></div>
+        <div class="field"><label for="p-m">Mark rate</label><input id="p-m" name="mark_rate" type="number" min="0" max="1" step="any" value="0.05"></div>
+      </div>
+    </form>
+    <div class="out" data-out="plan"></div>
+  </div>
+</section>
+</main>
+</div>
+
+<footer>
+  distill-trace v{{VERSION}} &middot; MIT &middot; <a href="https://github.com/CrackedOnTiti/distill-trace" rel="noreferrer noopener" target="_blank">source</a>
+</footer>
+<div class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
