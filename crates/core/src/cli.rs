@@ -109,6 +109,15 @@ enum Cmd {
         #[arg(long)]
         mark_rate: Option<f64>,
     },
+    /// Open the checks in a local web page (127.0.0.1 only)
+    Serve {
+        /// Port on 127.0.0.1 (0 picks a free one)
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        /// Do not open a browser
+        #[arg(long)]
+        no_open: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -516,6 +525,7 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
                 Ok(0)
             }
         },
+        Cmd::Serve { port, no_open } => crate::serve::run(port, !no_open),
     }
 }
 

@@ -6,6 +6,7 @@
 //! * [`report`]: evidence reports with input hashes, limits and a reproduce line
 //! * `cli` (feature `cli`): the `distill-trace` command line, shared by the binary and
 //!   the Python package
+//! * `serve` (feature `cli`): the same checks in a local web page (`distill-trace serve`)
 
 pub mod digest;
 pub mod error;
@@ -20,6 +21,8 @@ pub mod watermark;
 pub mod cli;
 #[cfg(feature = "cli")]
 pub mod npy;
+#[cfg(feature = "cli")]
+pub mod serve;
 
 pub use error::{Error, Result};
 pub use evidence::Evidence;
