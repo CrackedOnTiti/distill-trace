@@ -86,7 +86,7 @@ function fmtP(p) {
   if (p === 0) return "< 1e-300";
   if (p < 1e-3) {
     const [m, e] = p.toExponential(2).split("e");
-    return `${m} × 10${sup(e)}`;
+    return `${m}×10${sup(e)}`;
   }
   return p.toFixed(4);
 }
@@ -372,7 +372,7 @@ function renderEvidence(out, res) {
       tile("p-value", fmtP(ev.p_value), `threshold ${ev.alpha}`),
       tile("Strength", rep.strength, ev.decision),
       tile("Matches", `${ev.matches} / ${ev.n_probes}`, `${pct(ev.rate)} of probes`),
-      tile("95% interval", `${pct(ev.rate_ci95[0], 0)} to ${pct(ev.rate_ci95[1], 0)}`, `null rate ${pct(ev.null_rate)}`)
+      tile("95% interval", `${(100 * ev.rate_ci95[0]).toFixed(0)} to ${pct(ev.rate_ci95[1], 0)}`, `null rate ${pct(ev.null_rate)}`)
     ),
     rateChart(ev),
     ev.notes && ev.notes.length ? el("div", { class: "card notes" }, el("h3", { text: "Notes" }), el("ul", {}, ev.notes.map((n) => el("li", { text: n })))) : null,
