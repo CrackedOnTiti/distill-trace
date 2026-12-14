@@ -111,25 +111,27 @@ fn parse_shape(rest: &str) -> Result<Vec<usize>> {
 /// Read one `.npy` stream.
 pub fn read_npy(mut r: impl Read) -> Result<Array> {
     let mut magic = [0u8; 8];
-    r.read_exact(&mut magic)?;
-    if &magic[..6] != MAGIC {
+    if r.read_exact(&mut magic).is_err() || &magic[..6] != MAGIC {
         bail!("not a .npy file");
     }
     let hlen = match magic[6] {
         1 => {
             let mut b = [0u8; 2];
-            r.read_exact(&mut b)?;
+            r.read_exact(&mut b)
+                .map_err(|_| Error::new("truncated .npy header"))?;
             u16::from_le_bytes(b) as usize
         }
         2 | 3 => {
             let mut b = [0u8; 4];
-            r.read_exact(&mut b)?;
+            r.read_exact(&mut b)
+                .map_err(|_| Error::new("truncated .npy header"))?;
             u32::from_le_bytes(b) as usize
         }
         v => bail!("unsupported .npy version {v}"),
     };
     let mut h = vec![0u8; hlen];
-    r.read_exact(&mut h)?;
+    r.read_exact(&mut h)
+        .map_err(|_| Error::new("truncated .npy header"))?;
     let header = String::from_utf8_lossy(&h).to_string();
     let descr = header_value(&header, "descr")?;
     let descr = descr.trim_start_matches(['\'', '"']);
