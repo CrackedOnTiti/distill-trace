@@ -109,6 +109,15 @@ enum Cmd {
         #[arg(long)]
         mark_rate: Option<f64>,
     },
+    /// Open the checks in a local web page (127.0.0.1 only)
+    Serve {
+        /// Port on 127.0.0.1 (0 picks a free one)
+        #[arg(long, default_value_t = 8080)]
+        port: u16,
+        /// Do not open a browser
+        #[arg(long)]
+        no_open: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -171,25 +180,37 @@ fn check_outputs(outputs: &[&Path], inputs: &[&Path], force: bool) -> Result<()>
     Ok(())
 }
 
-fn read_key(path: &Path) -> Result<Vec<u8>> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-    let key = hex::decode(text.trim())
-        .map_err(|_| Error::new(format!("{}: key file must contain hex", path.display())))?;
+fn read_key(path: &Path) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    let text = zeroize::Zeroizing::new(
+        std::fs::read_to_string(path)
+            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?,
+    );
+    parse_key(&text).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+}
+
+/// Decode a key file's text (hex, as written by `keygen`).
+pub(crate) fn parse_key(text: &str) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    let key = zeroize::Zeroizing::new(
+        hex::decode(text.trim()).map_err(|_| Error::new("key file must contain hex"))?,
+    );
     if key.len() < crate::watermark::MIN_KEY_BYTES {
         bail!(
-            "{}: key is shorter than {} bytes",
-            path.display(),
+            "key is shorter than {} bytes",
             crate::watermark::MIN_KEY_BYTES
         );
     }
     Ok(key)
 }
 
+/// A new 256-bit key, hex encoded.
+pub(crate) fn new_key_hex() -> Result<zeroize::Zeroizing<String>> {
+    let mut k = zeroize::Zeroizing::new([0u8; 32]);
+    getrandom::fill(k.as_mut()).map_err(|e| Error::new(e.to_string()))?;
+    Ok(zeroize::Zeroizing::new(hex::encode(k.as_ref())))
+}
+
 fn write_key(path: &Path) -> Result<()> {
-    let mut k = [0u8; 32];
-    getrandom::fill(&mut k).map_err(|e| Error::new(e.to_string()))?;
-    let text = zeroize::Zeroizing::new(format!("{}\n", hex::encode(k)));
+    let text = zeroize::Zeroizing::new(format!("{}\n", new_key_hex()?.as_str()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -202,23 +223,20 @@ fn write_key(path: &Path) -> Result<()> {
     Ok(())
 }
 
-struct Session {
-    wm: Watermark,
-    inputs: Array,
-    item_shape: Vec<usize>,
-    answers: Vec<f64>,
+pub(crate) struct Session {
+    pub(crate) wm: Watermark,
+    pub(crate) inputs: Array,
+    pub(crate) item_shape: Vec<usize>,
+    pub(crate) answers: Vec<f64>,
+}
+
+impl Session {
+    pub(crate) fn num_classes(&self) -> usize {
+        self.answers.len() / self.inputs.shape[0].max(1)
+    }
 }
 
 fn run_session(a: &WmArgs) -> Result<Session> {
-    let inputs = load_npy(&a.inputs)?;
-    let probs = load_npy(&a.probs)?;
-    if probs.shape.len() != 2 {
-        bail!("probabilities must be (N, K), got {:?}", probs.shape);
-    }
-    let (n, k) = (probs.shape[0], probs.shape[1]);
-    if inputs.shape.first() != Some(&n) {
-        bail!("{} inputs for {} probability rows", inputs.len(), n);
-    }
     let cfg = Config {
         rate: a.rate,
         max_rate: a.max_rate,
@@ -226,7 +244,24 @@ fn run_session(a: &WmArgs) -> Result<Session> {
         mode: a.mode,
         quantize: (a.quantize > 0).then_some(a.quantize),
     };
-    let mut wm = Watermark::new(&read_key(&a.key)?, cfg)?;
+    mark_arrays(
+        &read_key(&a.key)?,
+        load_npy(&a.inputs)?,
+        load_npy(&a.probs)?,
+        cfg,
+    )
+}
+
+/// Answer every logged query through the watermark, in query order.
+pub(crate) fn mark_arrays(key: &[u8], inputs: Array, probs: Array, cfg: Config) -> Result<Session> {
+    if probs.shape.len() != 2 {
+        bail!("probabilities must be (N, K), got {:?}", probs.shape);
+    }
+    let (n, k) = (probs.shape[0], probs.shape[1]);
+    if inputs.shape.first() != Some(&n) {
+        bail!("{} inputs for {} probability rows", inputs.len(), n);
+    }
+    let mut wm = Watermark::new(key, cfg)?;
     let item_shape = inputs.shape[1..].to_vec();
     let x = inputs.as_f64();
     let mut answers = probs.as_f64();
@@ -248,7 +283,8 @@ fn run_session(a: &WmArgs) -> Result<Session> {
     })
 }
 
-fn save_triggers(s: &Session, path: &Path) -> Result<()> {
+/// The arrays of a trigger set file: inputs, planted and true labels, query index, digest.
+pub(crate) fn trigger_arrays(s: &Session) -> Vec<(&'static str, Array)> {
     let t = s.wm.triggers();
     let item: usize = s.item_shape.iter().product::<usize>().max(1);
     let x = s.inputs.as_f64();
@@ -260,33 +296,36 @@ fn save_triggers(s: &Session, path: &Path) -> Result<()> {
     let mut shape = vec![t.len()];
     shape.extend_from_slice(&s.item_shape);
     let m = t.len();
-    save_npz(
-        path,
-        &[
-            ("x", &Array::f64(shape, xs)),
-            (
-                "planted",
-                &Array::i64(vec![m], t.iter().map(|t| t.planted_label as i64).collect()),
+    vec![
+        ("x", Array::f64(shape, xs)),
+        (
+            "planted",
+            Array::i64(vec![m], t.iter().map(|t| t.planted_label as i64).collect()),
+        ),
+        (
+            "true",
+            Array::i64(vec![m], t.iter().map(|t| t.true_label as i64).collect()),
+        ),
+        (
+            "index",
+            Array::i64(vec![m], t.iter().map(|t| t.index as i64).collect()),
+        ),
+        (
+            "digest",
+            Array::i64(
+                vec![m, 32],
+                t.iter()
+                    .flat_map(|t| t.digest.iter().map(|&b| b as i64))
+                    .collect(),
             ),
-            (
-                "true",
-                &Array::i64(vec![m], t.iter().map(|t| t.true_label as i64).collect()),
-            ),
-            (
-                "index",
-                &Array::i64(vec![m], t.iter().map(|t| t.index as i64).collect()),
-            ),
-            (
-                "digest",
-                &Array::i64(
-                    vec![m, 32],
-                    t.iter()
-                        .flat_map(|t| t.digest.iter().map(|&b| b as i64))
-                        .collect(),
-                ),
-            ),
-        ],
-    )
+        ),
+    ]
+}
+
+fn save_triggers(s: &Session, path: &Path) -> Result<()> {
+    let arrays = trigger_arrays(s);
+    let named: Vec<(&str, &Array)> = arrays.iter().map(|(n, a)| (*n, a)).collect();
+    save_npz(path, &named)
 }
 
 fn emit(ev: Evidence, inputs: &[(&str, &Path)], out: &OutArgs, command: &str) -> Result<i32> {
@@ -300,11 +339,7 @@ fn emit(ev: Evidence, inputs: &[(&str, &Path)], out: &OutArgs, command: &str) ->
     let in_paths: Vec<&Path> = inputs.iter().map(|(_, p)| *p).collect();
     check_outputs(&outs, &in_paths, out.force)?;
     let positive = ev.positive;
-    let extra = if ev.check == "watermark" {
-        vec![]
-    } else {
-        vec![report::FINGERPRINT_LIMIT.to_string()]
-    };
+    let extra = report::extra_limits(&ev.check);
     let rec = report::build(ev, inputs, command, &extra)?;
     println!(
         "{}: {} (p = {:.3e}, strength: {})",
@@ -334,7 +369,7 @@ fn labels(path: &Path) -> Result<Vec<i64>> {
         .map_err(|e| Error::new(format!("{}: {e}", path.display())))
 }
 
-fn shell_quote(s: &str) -> String {
+pub(crate) fn shell_quote(s: &str) -> String {
     if !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./=:,".contains(c))
@@ -360,10 +395,9 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
                 wm.force,
             )?;
             let s = run_session(&wm)?;
-            let k = s.answers.len() / s.inputs.len().max(1);
             save_npy(
                 &out,
-                &Array::f64(vec![s.inputs.len(), k], s.answers.clone()),
+                &Array::f64(vec![s.inputs.shape[0], s.num_classes()], s.answers.clone()),
             )?;
             save_triggers(&s, &triggers)?;
             println!(
@@ -491,6 +525,7 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
                 Ok(0)
             }
         },
+        Cmd::Serve { port, no_open } => crate::serve::run(port, !no_open),
     }
 }
 

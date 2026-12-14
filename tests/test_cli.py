@@ -200,3 +200,9 @@ def test_fingerprint_idiosyncrasy_cli(tmp_path):
 def test_plan(capfd):
     assert main(["plan", "--hit-rate", "0.3", "--null-rate", "0.111", "--mark-rate", "0.05"]) == 0
     assert "triggers" in capfd.readouterr().out
+
+
+def test_serve_is_listed(capfd):
+    assert main(["serve", "--help"]) == 0
+    out = capfd.readouterr().out
+    assert "--port" in out and "--no-open" in out

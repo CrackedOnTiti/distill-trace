@@ -212,3 +212,70 @@ fn fingerprint_report_says_it_is_not_proof() {
     let md = std::fs::read_to_string(p("fp.md")).unwrap();
     assert!(md.contains("measures similarity, not copying"));
 }
+
+fn http(addr: &str, req: &str) -> String {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    s.write_all(req.as_bytes()).unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn serve_answers_the_page_and_guards_the_api() {
+    use std::io::BufRead;
+    let mut child = bin()
+        .args(["serve", "--port", "0", "--no-open"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let addr = line
+        .split("http://")
+        .nth(1)
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_else(|| panic!("no address in {line:?}"))
+        .to_string();
+
+    let page = http(
+        &addr,
+        &format!("GET / HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"),
+    );
+    assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+    assert!(page.contains("Content-Security-Policy: default-src 'none'"));
+    let token = page
+        .split("name=\"dt-token\" content=\"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap()
+        .to_string();
+    assert_eq!(token.len(), 32);
+
+    let body = r#"{"hit_rate":0.3,"null_rate":0.111}"#;
+    let post = |host: &str, tok: &str| {
+        http(
+            &addr,
+            &format!(
+                "POST /api/plan HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n\
+                 X-Distill-Trace-Token: {tok}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ),
+        )
+    };
+    let ok = post(&addr, &token);
+    assert!(
+        ok.starts_with("HTTP/1.1 200") && ok.contains("\"triggers\":"),
+        "{ok}"
+    );
+    assert!(post(&addr, "wrong").starts_with("HTTP/1.1 403"));
+    let port = addr.rsplit(':').next().unwrap();
+    assert!(post(&format!("attacker.example:{port}"), &token).starts_with("HTTP/1.1 403"));
+    let _ = child.kill();
+    let _ = child.wait();
+}
