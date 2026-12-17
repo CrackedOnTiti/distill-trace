@@ -33,6 +33,9 @@ pub fn shared_errors(
     truth: &[i64],
     alpha: f64,
 ) -> Result<Evidence> {
+    if !(alpha > 0.0 && alpha < 1.0) {
+        bail!("alpha must lie strictly between zero and one");
+    }
     let n = owner.len();
     check_len("suspect", suspect, n)?;
     check_len("truth", truth, n)?;
@@ -70,6 +73,9 @@ pub fn idiosyncratic_probes(
     select: &[Vec<i64>],
     min_agree: f64,
 ) -> Result<Vec<usize>> {
+    if !(0.0..=1.0).contains(&min_agree) {
+        bail!("min_agree must be in [0,1]");
+    }
     if select.len() < 2 {
         bail!("need at least two selection references");
     }
@@ -104,6 +110,9 @@ pub fn idiosyncrasy(
     alpha: f64,
     min_agree: f64,
 ) -> Result<Evidence> {
+    if !(alpha > 0.0 && alpha < 1.0) {
+        bail!("alpha must lie strictly between zero and one");
+    }
     let n = owner.len();
     check_len("suspect", suspect, n)?;
     if calibrate.is_empty() {

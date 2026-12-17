@@ -77,3 +77,14 @@ def test_invalid_plan(bad):
         triggers_needed(0.3, 0.1, power=bad)
     with pytest.raises(ValueError):
         triggers_needed(0.3, 0.1, alpha=bad)
+
+
+@pytest.mark.parametrize("bad", [-1, 10, 1.5, np.nan, np.inf])
+def test_invalid_labels_and_alpha(bad):
+    xs = np.ones((1, 2))
+    with pytest.raises(ValueError):
+        verify_watermark(_const([bad]), xs, [0], 10)
+    with pytest.raises(ValueError):
+        verify_watermark(_const([0]), xs, [0], 10, [_const([bad])])
+    with pytest.raises(ValueError):
+        verify_watermark(_const([0]), xs, [0], 10, alpha=bad)

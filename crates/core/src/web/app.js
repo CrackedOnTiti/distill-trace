@@ -299,13 +299,13 @@ function verdictText(ev) {
     return {
       title: wm ? "Watermark detected" : "Fingerprint match",
       body: wm
-        ? "The suspect repeats the labels your API planted far more often than an independent model would. It behaves like a model trained on your API's answers."
+        ? "The match exceeds the stated null threshold. It supports possible exposure to marked answers, without establishing ownership or attribution."
         : "The suspect shares your model's unusual answers more often than the reference models. Treat this as a reason to investigate, not as proof of copying.",
     };
   return {
     title: "No conclusion",
     body: wm
-      ? "The suspect does not repeat the planted labels more than an independent model would. This does not show it is innocent, only that this test found nothing."
+      ? "The test did not reach significance. Exposure remains possible, especially with few triggers."
       : "The suspect is not closer to your model than the reference models are. This does not show it is innocent.",
   };
 }

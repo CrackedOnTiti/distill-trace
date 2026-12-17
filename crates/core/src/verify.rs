@@ -7,7 +7,7 @@
 //! * `Chance`: `1 / (K - 1)`, a model guessing among the wrong classes. Conservative
 //!   for trained models, which rarely pick one specific wrong class.
 //! * `Reference`: measured on independent models the owner controls, replaced by its
-//!   one-sided 95% upper bound so a small reference sample cannot overstate the result.
+//!   nominal pooled upper bound. Dependence can invalidate its coverage.
 //! * `Max`: the larger of the two (default).
 
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,17 @@ pub fn verify_watermark(
     alpha: f64,
     null: Null,
 ) -> Result<Evidence> {
+    if !(alpha > 0.0 && alpha < 1.0) {
+        bail!("alpha must lie strictly between zero and one");
+    }
+    if planted
+        .iter()
+        .chain(suspect)
+        .chain(references.iter().flatten())
+        .any(|&x| x < 0 || x as u64 >= num_classes as u64)
+    {
+        bail!("label outside class range");
+    }
     let n = planted.len();
     if n == 0 {
         bail!("empty trigger set: nothing to verify");
@@ -79,7 +90,7 @@ pub fn verify_watermark(
     let ref_bound = (!references.is_empty())
         .then(|| upper_bound_rate(ref_hits.iter().sum(), n * references.len() as u64, 0.95));
     let ref_label = format!(
-        "reference models, 95% upper bound ({} models)",
+        "reference models, nominal pooled 95% upper bound ({} models)",
         references.len()
     );
 
@@ -95,7 +106,17 @@ pub fn verify_watermark(
     };
     let p = binom_sf(k, n, p0);
     let positive = p < alpha;
-    let mut notes = Vec::new();
+    let mut notes = vec![
+        "A significant match supports possible exposure to marked answers under the stated null. It cannot establish theft, ownership or identity.".into(),
+        "The 95% interval describes the trigger match rate under independent equal-probability trials. The p-value is per test, not power or a population false-positive rate.".into(),
+        "Use distinct triggers fixed before testing. Adjust for multiple suspects, keys or repeated looks.".into(),
+    ];
+    if !references.is_empty() {
+        notes.push("Shared probes and related models can correlate reference hits. Pooled calibration has no assured coverage under dependence.".into());
+    }
+    if p == 0.0 && p0 > 0.0 {
+        notes.push("The tail probability underflowed to zero in floating point.".into());
+    }
     if ref_hits.iter().any(|&h| h >= k) && k > 0 {
         notes.push("a reference model hits at least as often as the suspect".into());
     }

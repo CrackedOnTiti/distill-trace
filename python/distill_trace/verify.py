@@ -15,8 +15,21 @@ from .evidence import Evidence
 Predict = Callable[[np.ndarray], np.ndarray]
 
 
+def _label_values(values) -> list[int]:
+    a = np.asarray(values)
+    if (
+        a.dtype.kind not in "iuf"
+        or not np.isfinite(a).all()
+        or (a < 0).any()
+        or (a >= 2**63).any()
+        or (a != np.floor(a)).any()
+    ):
+        raise ValueError("expected finite non-negative integer labels")
+    return a.astype(np.int64).ravel().tolist()
+
+
 def _labels(predict: Predict, xs) -> list[int]:
-    return np.asarray(predict(xs)).astype(np.int64).ravel().tolist()
+    return _label_values(predict(xs))
 
 
 def verify_watermark(
@@ -33,9 +46,11 @@ def verify_watermark(
     ``null`` is ``"chance"`` (1/(K-1)), ``"reference"`` (95% upper bound measured on
     ``references``) or ``"max"`` (the stricter of the two).
     """
-    planted = np.asarray(planted).astype(np.int64).ravel().tolist()
+    planted = _label_values(planted)
     if len(xs) == 0:
         raise ValueError("empty trigger set: nothing to verify")
+    if len(planted) != len(xs):
+        raise ValueError("one planted label required per trigger")
     refs = [_labels(f, xs) for f in references]
     return Evidence.from_json(
         _core.verify_watermark(_labels(predict, xs), planted, num_classes, refs, alpha, null)
