@@ -1,8 +1,9 @@
 """Keyed label watermark for a prediction API (Rust implementation).
 
 See the crate documentation for the design. In short: an HMAC of each input decides
-whether the answer is marked and which wrong class it gets, so the same input always
-gets the same answer and the owner can rebuild the trigger set from a query log.
+candidate marks. Use max_rate=1 for order-independent answers with fixed model
+outputs. Lower caps can veto a mark. Replay from reset with ordered inputs,
+original probabilities, configuration and key.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ class KeyedWatermark:
     ):
         self._wm = _core.Watermark(bytes(key), rate, max_rate, dominant, mode, quantize)
         self.rate, self.max_rate, self.mode = rate, max_rate, mode
+        self._quantize = quantize
+        self._seen: set[bytes] = set()
         self._x: dict[int, np.ndarray] = {}
 
     def __repr__(self) -> str:
@@ -54,6 +57,7 @@ class KeyedWatermark:
     def reset(self) -> None:
         self._wm.reset()
         self._x.clear()
+        self._seen.clear()
 
     def __call__(self, inputs: np.ndarray, probs: np.ndarray) -> np.ndarray:
         x = np.ascontiguousarray(inputs, dtype=np.float64)
@@ -62,7 +66,10 @@ class KeyedWatermark:
         out, planted = self._wm.apply(x, p)
         for i, c in enumerate(planted):
             if c is not None:
-                self._x.setdefault(start + i, np.array(inputs[i]))
+                digest = input_digest(x[i], self._quantize)
+                if digest not in self._seen:
+                    self._seen.add(digest)
+                    self._x[start + i] = np.array(inputs[i])
         return out
 
     @property

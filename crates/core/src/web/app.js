@@ -581,7 +581,7 @@ function renderWatermark(out, res, rebuild) {
         el("div", { class: "t", text: `${res.triggers.length} triggers ${rebuild ? "rebuilt" : "planted"}` }),
         el("p", {
           text: rebuild
-            ? "Rebuilt from the key and the query log alone. Ask the suspect for labels on these inputs, then verify."
+            ? "Replayed with the supplied settings, key, inputs and probabilities. Ask the suspect for labels on these inputs, then verify."
             : "Return the marked answers instead of the raw ones, and keep the trigger set with the key.",
         })
       )

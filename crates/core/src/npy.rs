@@ -55,7 +55,8 @@ impl Array {
             (2, _) => {
                 let k = self.shape[1];
                 let v = self.as_f64();
-                Ok(v.chunks(k.max(1))
+                crate::watermark::validate_probs(&v, k)?;
+                Ok(v.chunks(k)
                     .map(|r| crate::watermark::argmax(r) as i64)
                     .collect())
             }

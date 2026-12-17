@@ -108,3 +108,48 @@ def test_swap_mode_keeps_the_answer_shape():
     for t in w.triggers:
         assert t.planted_label != t.true_label
     assert (out.argmax(1) != p.argmax(1)).sum() == w.n_marked
+
+
+def test_uncapped_replay_and_adversarial_stream():
+    x, p = _batch(60)
+    w = KeyedWatermark(KEY, rate=0.4, max_rate=1)
+    expected = w(x, p)
+    i = w.triggers[0].index
+    w.reset()
+    for group in np.array_split(np.arange(len(x))[::-1], 7):
+        np.testing.assert_array_equal(w(x[group], p[group]), expected[group])
+    ids = [i] * 100
+    w.reset()
+    np.testing.assert_array_equal(w(x[ids], p[ids]), expected[ids])
+    assert w.n_marked == 100 and len(w.triggers) == len(w._x) == 1
+    capped = KeyedWatermark(KEY, rate=1, max_rate=0.1)
+    out = capped(x[ids], p[ids])
+    assert capped.n_marked == 10 and not np.array_equal(out[0], out[9])
+    capped.reset()
+    np.testing.assert_array_equal(
+        out, np.concatenate([capped(x[g], p[g]) for g in (ids[:7], ids[7:])])
+    )
+
+
+def test_invalid_batch_and_ties():
+    x = np.ones((2, 1))
+    w = KeyedWatermark(KEY, rate=1, max_rate=1)
+    for bad in [[-0.1, 0.6, 0.5], [np.nan, 0, 1], [1, np.inf, 0], [0, 0.1, 0.2]]:
+        with pytest.raises(ValueError):
+            w(x, [[1, 0, 0], bad])
+    with pytest.raises(ValueError):
+        w(x[:0], np.empty((0, 3)))
+    with pytest.raises(ValueError):
+        KeyedWatermark(KEY, mode="dominant", dominant=0.3)(x, [[1, 0, 0]] * 2)
+    w(x, [[0.5, 0.5, 0]] * 2)
+    assert w.n_answered == 2 and w.n_marked == 0
+
+
+def test_digest_layout_and_half_even():
+    import hashlib
+    import struct
+
+    raw = b"distill-trace/input/v1" + struct.pack("<IQQI4H", 2, 2, 2, 255, 0, 128, 255, 64)
+    assert input_digest([[0, 0.5], [1, 0.25]]) == hashlib.sha256(raw).digest()
+    assert input_digest([0.25, 0.75], 2) == input_digest([0, 1], 2)
+    assert input_digest([np.nextafter(0.25, 1)], 2) != input_digest([0.25], 2)

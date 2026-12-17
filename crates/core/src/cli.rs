@@ -133,6 +133,7 @@ struct WmArgs {
     probs: PathBuf,
     #[arg(long, default_value_t = 0.05)]
     rate: f64,
+    /// Prefix cap. Set to 1 for order-independent marks with fixed model outputs.
     #[arg(long, default_value_t = 0.10)]
     max_rate: f64,
     #[arg(long, default_value_t = 0.9)]
@@ -258,11 +259,18 @@ pub(crate) fn mark_arrays(key: &[u8], inputs: Array, probs: Array, cfg: Config) 
         bail!("probabilities must be (N, K), got {:?}", probs.shape);
     }
     let (n, k) = (probs.shape[0], probs.shape[1]);
+    if n == 0 {
+        bail!("empty query log");
+    }
     if inputs.shape.first() != Some(&n) {
         bail!("{} inputs for {} probability rows", inputs.len(), n);
     }
     let mut wm = Watermark::new(key, cfg)?;
-    let item_shape = inputs.shape[1..].to_vec();
+    let item_shape = if inputs.shape.len() == 1 {
+        vec![1]
+    } else {
+        inputs.shape[1..].to_vec()
+    };
     let x = inputs.as_f64();
     let mut answers = probs.as_f64();
     let item: usize = item_shape.iter().product::<usize>().max(1);

@@ -11,7 +11,7 @@
 //! ```
 //!
 //! With quantisation `q`, every value `v` (expected in `[0, 1]`) becomes
-//! `clamp(round_half_even(v * q), 0, q)` stored as u16 LE, so tiny float differences
+//! `clamp(round_half_even(v * q), 0, q)` stored as u16 LE, so tiny float differences within a bin
 //! (float32 vs float64, a decode round trip) do not change the digest. Without it,
 //! values are stored as float32 LE.
 
@@ -23,8 +23,10 @@ pub const DIGEST_TAG: &[u8] = b"distill-trace/input/v1";
 pub type InputDigest = [u8; 32];
 
 pub fn input_digest(values: &[f64], shape: &[usize], quantize: Option<u32>) -> Result<InputDigest> {
-    let n: usize = shape.iter().product();
-    if n != values.len() {
+    let Some(n) = shape.iter().try_fold(1usize, |a, b| a.checked_mul(*b)) else {
+        bail!("shape overflow")
+    };
+    if n == 0 || n != values.len() {
         bail!("shape {:?} holds {} values, got {}", shape, n, values.len());
     }
     if let Some(q) = quantize {
@@ -41,7 +43,7 @@ pub fn input_digest(values: &[f64], shape: &[usize], quantize: Option<u32>) -> R
     h.update(quantize.unwrap_or(0).to_le_bytes());
     let mut buf = Vec::with_capacity(values.len() * 4);
     for &v in values {
-        if !v.is_finite() {
+        if !v.is_finite() || (quantize.is_none() && !(v as f32).is_finite()) {
             bail!("input contains a non-finite value");
         }
         match quantize {
@@ -65,9 +67,10 @@ mod tests {
     fn known_vector() {
         // pinned so that a change of layout is caught
         let d = input_digest(&[0.0, 0.5, 1.0, 0.25], &[2, 2], Some(255)).unwrap();
-        assert_eq!(hex::encode(d).len(), 64);
-        let again = input_digest(&[0.0, 0.5, 1.0, 0.25], &[2, 2], Some(255)).unwrap();
-        assert_eq!(d, again);
+        assert_eq!(
+            hex::encode(d),
+            "29a4040211b5a94efb0d4e245d0507b6b9aa0c8975d7922f671bc6c56c394f60"
+        );
     }
 
     #[test]
