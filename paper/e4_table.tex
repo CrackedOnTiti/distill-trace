@@ -1,15 +1,15 @@
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}cccccc@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ccccccc@{}}
 \toprule
-Repeat rate & Null & Triggers & \multicolumn{3}{c}{Queries at marking rate} \\
-\cmidrule(l){4-6}
-& & & 1\% & 5\% & 9\% \\
+Repeat & Null & $n$ & $c$ & \multicolumn{3}{c}{Mean queries (rounded up)} \\
+\cmidrule(l){5-7}
+& & & & 1\% & 5\% & 9\% \\
 \midrule
-0.2 & 0.111 & 90 & 9{,}000 & 1{,}800 & 1{,}000 \\
-0.3 & 0.111 & 27 & 2{,}700 & 540 & 300 \\
-0.3 & 0.150 & 47 & 4{,}700 & 940 & 523 \\
-0.5 & 0.111 & 8 & 800 & 160 & 89 \\
-0.8 & 0.111 & 4 & 400 & 80 & 45 \\
-1.0 & 0.111 & 3 & 300 & 60 & 34 \\
+0.2 & $1/9$ & 159 & 28 & 15{,}900 & 3{,}180 & 1{,}767 \\
+0.3 & $1/9$ & 44 & 11 & 4{,}400 & 880 & 489 \\
+0.3 & 0.15 & 73 & 19 & 7{,}300 & 1{,}460 & 812 \\
+0.5 & $1/9$ & 12 & 5 & 1{,}200 & 240 & 134 \\
+0.8 & $1/9$ & 4 & 3 & 400 & 80 & 45 \\
+1.0 & $1/9$ & 3 & 3 & 300 & 60 & 34 \\
 \bottomrule
 \end{tabular}

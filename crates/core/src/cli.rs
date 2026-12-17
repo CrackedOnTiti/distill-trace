@@ -17,7 +17,7 @@ use crate::evidence::Evidence;
 use crate::fingerprint;
 use crate::npy::{load_npy, load_npz, save_npy, save_npz, Array};
 use crate::report;
-use crate::verify::{triggers_needed, verify_watermark, Null};
+use crate::verify::{trigger_plan, verify_watermark, Null};
 use crate::watermark::{Config, Mode, Watermark};
 
 #[derive(Parser, Debug)]
@@ -105,6 +105,8 @@ enum Cmd {
         null_rate: f64,
         #[arg(long, default_value_t = 0.01)]
         alpha: f64,
+        #[arg(long, default_value_t = 0.8)]
+        power: f64,
         /// Share of queries that get marked, to convert triggers into attacker queries
         #[arg(long)]
         mark_rate: Option<f64>,
@@ -133,6 +135,7 @@ struct WmArgs {
     probs: PathBuf,
     #[arg(long, default_value_t = 0.05)]
     rate: f64,
+    /// Prefix cap. Set to 1 for order-independent marks with fixed model outputs.
     #[arg(long, default_value_t = 0.10)]
     max_rate: f64,
     #[arg(long, default_value_t = 0.9)]
@@ -258,11 +261,18 @@ pub(crate) fn mark_arrays(key: &[u8], inputs: Array, probs: Array, cfg: Config) 
         bail!("probabilities must be (N, K), got {:?}", probs.shape);
     }
     let (n, k) = (probs.shape[0], probs.shape[1]);
+    if n == 0 {
+        bail!("empty query log");
+    }
     if inputs.shape.first() != Some(&n) {
         bail!("{} inputs for {} probability rows", inputs.len(), n);
     }
     let mut wm = Watermark::new(key, cfg)?;
-    let item_shape = inputs.shape[1..].to_vec();
+    let item_shape = if inputs.shape.len() == 1 {
+        vec![1]
+    } else {
+        inputs.shape[1..].to_vec()
+    };
     let x = inputs.as_f64();
     let mut answers = probs.as_f64();
     let item: usize = item_shape.iter().product::<usize>().max(1);
@@ -429,11 +439,13 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
             null,
             out,
         } => {
-            let planted = load_npz(&triggers, &["planted"])?.remove(0).labels()?;
-            let sus = labels(&suspect)?;
+            let planted = load_npz(&triggers, &["planted"])?
+                .remove(0)
+                .class_labels(num_classes)?;
+            let sus = load_npy(&suspect)?.class_labels(num_classes)?;
             let refs = reference
                 .iter()
-                .map(|p| labels(p))
+                .map(|p| load_npy(p)?.class_labels(num_classes))
                 .collect::<Result<Vec<_>>>()?;
             let ev = verify_watermark(&sus, &planted, num_classes, &refs, out.alpha, null)?;
             let roles: Vec<String> = (0..reference.len())
@@ -505,26 +517,32 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
             null_rate,
             alpha,
             mark_rate,
-        } => match triggers_needed(hit_rate, null_rate, alpha, 100_000) {
-            None => {
-                println!("not reachable within 100000 triggers");
-                Ok(1)
+            power,
+        } => {
+            if mark_rate.is_some_and(|m| !(m > 0.0 && m <= 1.0)) {
+                bail!("mark rate must lie in (0,1]");
             }
-            Some(n) => {
-                println!(
-                    "about {n} triggers for a model that repeats {:.0}% of them (null {null_rate:.3}, alpha {alpha})",
+            match trigger_plan(hit_rate, null_rate, alpha, power, 100_000)? {
+                None => {
+                    println!("not reachable within 100000 triggers");
+                    Ok(1)
+                }
+                Some((n, c)) => {
+                    println!(
+                    "{n} triggers, reject at {c} or more matches (target power {power}) for a model that repeats {:.0}% of them (null {null_rate:.3}, alpha {alpha})",
                     100.0 * hit_rate
                 );
-                if let Some(m) = mark_rate.filter(|m| *m > 0.0) {
-                    println!(
-                        "at a mark rate of {:.1}%, that is about {} attacker queries",
+                    if let Some(m) = mark_rate.filter(|m| *m > 0.0) {
+                        println!(
+                        "at a mark rate of {:.1}%, about {} attacker queries in expectation (independent usable marks, no guarantee)",
                         100.0 * m,
                         (n as f64 / m).ceil()
                     );
+                    }
+                    Ok(0)
                 }
-                Ok(0)
             }
-        },
+        }
         Cmd::Serve { port, no_open } => crate::serve::run(port, !no_open),
     }
 }

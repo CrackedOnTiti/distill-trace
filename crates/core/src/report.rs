@@ -21,9 +21,10 @@ pub const FINGERPRINT_LIMIT: &str = "A natural fingerprint measures similarity, 
      often as distilled copies, so a match is a reason to investigate, not proof. Use a \
      reference panel that includes such models, and prefer a keyed watermark as evidence.";
 
-pub const STANDARD_LIMITS: [&str; 3] = [
-    "The test shows the suspect behaves like a model trained on this API's answers. \
-     It does not show who trained it, when, or under which agreement.",
+pub const STANDARD_LIMITS: [&str; 5] = [
+    "A positive result warrants review. A negative result cannot exclude exposure. Neither establishes legal rights, identity or timing.",
+    "Hashes allow comparison with trusted originals. They do not authenticate the source, collection time or chain of custody.",
+    "Binomial intervals and tails assume independent trials with a fixed rate. Correlated reference predictions can invalidate pooled bounds. Tests are unadjusted for multiple comparisons.",
     "Reference models stand in for innocent models. If they are weaker than, or different \
      from, realistic independent models, the null rate may be too low.",
     "The suspect was queried as a black box; a suspect that recognises the probe inputs \

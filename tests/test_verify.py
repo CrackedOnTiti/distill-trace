@@ -58,3 +58,42 @@ def test_triggers_needed_monotone():
     a = triggers_needed(0.3, 1 / 9)
     b = triggers_needed(0.9, 1 / 9)
     assert a is not None and b is not None and b < a
+
+
+@pytest.mark.parametrize("power,n,c", [(0.8, 44, 11), (0.9, 57, 13), (0.95, 69, 15)])
+def test_plan_scipy_binom_sf(power, n, c):
+    from distill_trace import trigger_plan
+
+    assert trigger_plan(0.3, 1 / 9, power=power) == (n, c)
+    assert triggers_needed(0.3, 1 / 9, max_n=n - 1, power=power) is None
+    assert trigger_plan(1, 0.5, alpha=0.25) == (3, 3)
+    assert trigger_plan(1, 0) == (1, 1)
+    assert trigger_plan(0.1, 0.2) is None
+
+
+@pytest.mark.parametrize("bad", [0, 1, -1, np.nan, np.inf])
+def test_invalid_plan(bad):
+    with pytest.raises(ValueError):
+        triggers_needed(0.3, 0.1, power=bad)
+    with pytest.raises(ValueError):
+        triggers_needed(0.3, 0.1, alpha=bad)
+
+
+@pytest.mark.parametrize("bad", [-1, 10, 1.5, np.nan, np.inf])
+def test_invalid_labels_and_alpha(bad):
+    xs = np.ones((1, 2))
+    with pytest.raises(ValueError):
+        verify_watermark(_const([bad]), xs, [0], 10)
+    with pytest.raises(ValueError):
+        verify_watermark(_const([0]), xs, [0], 10, [_const([bad])])
+    with pytest.raises(ValueError):
+        verify_watermark(_const([0]), xs, [0], 10, alpha=bad)
+
+
+def test_invalid_binomial_parameters():
+    with pytest.raises(ValueError):
+        binom_sf(1, 2, np.nan)
+    with pytest.raises(ValueError):
+        upper_bound_rate(3, 2)
+    with pytest.raises(ValueError):
+        clopper_pearson(1, 2, 1)

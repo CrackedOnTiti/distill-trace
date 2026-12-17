@@ -134,7 +134,7 @@
   <div class="head">
     <div>
       <h1>Watermark</h1>
-      <p class="lead">A secret key picks a small share of queries and changes the label returned for them. The same key and the query log rebuild the trigger set at any time.</p>
+      <p class="lead">A secret key picks a small share of queries and changes the label returned for them. Replay from reset with the original key, settings, ordered inputs and clean probabilities. A cap below 1 can change repeated answers.</p>
     </div>
     <div class="demo">
       <span>Demo case</span>
@@ -175,7 +175,7 @@
     <div class="out" data-out="watermark">
       <div class="empty">
         <p><b>No result yet.</b></p>
-        <p>Load the demo log to rebuild the case study's 18 triggers from the key alone, then send them straight to Verify.</p>
+        <p>Load the demo log to rebuild the case study's 18 triggers from the matching settings and key, then send them straight to Verify.</p>
       </div>
     </div>
   </div>
@@ -186,12 +186,13 @@
   <div class="head">
     <div>
       <h1>Plan a check</h1>
-      <p class="lead">How many triggers you need before a copy can be told apart from an innocent model, and how many attacker queries that takes.</p>
+      <p class="lead">Plan the trigger count for a target power and estimate the mean query budget.</p>
     </div>
   </div>
   <div class="cols">
     <form class="card inputs" data-form="plan" novalidate>
       <h2>Assumptions</h2>
+      <div class="field"><label for="p-power">Target power</label><input id="p-power" name="power" type="number" min="0.01" max="0.999" step="any" value="0.8"></div>
       <div class="field">
         <label for="p-h">Copy repeat rate <output data-for="p-h"></output></label>
         <input id="p-h" name="hit_rate" type="range" min="0.01" max="1" step="0.01" value="0.3">

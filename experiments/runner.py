@@ -125,14 +125,14 @@ def _safe(spec):
 
 
 def run_grid(exp: str, specs: list[dict]) -> list[dict]:
-    """Run the specs not already in ``results/<exp>.jsonl``; return all rows."""
+    """Resume only when both the summary and the local predictions exist."""
     RESULTS.mkdir(exist_ok=True)
     log = RESULTS / f"{exp}.jsonl"
     done = {}
     if log.exists():
         for line in log.read_text().splitlines():
             r = json.loads(line)
-            if "error" not in r:
+            if "error" not in r and (RUNS / exp / f"{r['key']}.npz").is_file():
                 done[r["key"]] = r
     todo = [dict(s, exp=exp) for s in specs if job_key(dict(s, exp=exp)) not in done]
     print(f"{exp}: {len(done)} done, {len(todo)} to run on {common.workers()} workers", flush=True)

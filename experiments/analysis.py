@@ -6,6 +6,7 @@ python analysis.py   ->  results/*.csv, results/summary.md, figures/*.pdf|png
 from __future__ import annotations
 
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -27,7 +28,7 @@ BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 MODE_COLOUR = {"dominant": BLUE, "swap": ORANGE}
 
-INN = innocents.load()
+INN = {} if sys.argv[1:] == ["--plan"] else innocents.load()
 PANEL = innocents.PANEL
 HELD_OUT = [n for n in INN if n not in PANEL]
 
@@ -133,19 +134,48 @@ def summarise(wrows: list[dict], by) -> list[dict]:
 
 
 # ------------------------------------------------------------------ E2: false accusations
-def e2_watermark_fpr(wrows: list[dict], exp: str) -> dict:
+def replay_e1(r):
+    """Regenerate E1 probes without training a student. Assumes the frozen benchmark."""
+    import common
+    from runner import make_defence
+
+    idx, _, answers = common.collect(
+        common.make_api(make_defence(r)), bench.load()["pool_x"], r["n_queries"], seed=r["seed"]
+    )
+    original = bench.teacher_proba(bench.load()["pool_x"][idx]).argmax(1)
+    labels = answers.argmax(1)
+    changed = original != labels
+    if changed.sum() != r["n_marked"]:
+        raise ValueError(f"mark count differs for {r['key']}")
+    return {"idx": idx, "planted": np.where(changed, labels, -1)}
+
+
+def e2_watermark_fpr(wrows: list[dict], exp: str, replay=False, null="max") -> dict:
     """Every held-out innocent against every trigger set: how often is it accused?"""
+    distinct = set()
+    flagged = set()
     tests = pos = 0
     worst = 1.0
     for r in wrows:
-        run = load_run(exp, r["key"])
+        run = replay_e1(r) if replay else load_run(exp, r["key"])
         ti, tp = triggers(run)
+        distinct.add(frozenset(zip(ti.tolist(), tp.tolist(), strict=True)))
         for n in HELD_OUT:
-            ev = wm_check(INN[n]["pool"], ti, tp)
+            ev = wm_check(INN[n]["pool"], ti, tp, null)
             tests += 1
             pos += ev["positive"]
+            if ev["positive"]:
+                flagged.add(n)
             worst = min(worst, ev["p_value"])
-    return {"tests": tests, "false_positives": pos, "smallest_p": worst}
+    return {
+        "held_out_models": len(HELD_OUT),
+        "models_ever_positive": len(flagged),
+        "trigger_sets": len(wrows),
+        "distinct_sets": len(distinct),
+        "tests": tests,
+        "false_positives": pos,
+        "smallest_p": worst,
+    }
 
 
 def e2_fingerprints() -> list[dict]:
@@ -244,8 +274,14 @@ def e4_plan_table() -> list[dict]:
     out = []
     for hit in (0.2, 0.3, 0.5, 0.8, 1.0):
         for null in (1 / 9, 0.15):
-            n = _core.triggers_needed(hit, null, ALPHA, 100_000)
-            row = {"repeat_rate": hit, "null": round(null, 3), "triggers": n}
+            n, c = _core.trigger_plan(hit, null, ALPHA, 0.8)
+            row = {
+                "repeat_rate": hit,
+                "null": null,
+                "power_target": 0.8,
+                "triggers": n,
+                "critical": c,
+            }
             for rate in (0.01, 0.05, 0.09):
                 row[f"queries_at_{rate}"] = None if n is None else int(np.ceil(n / rate))
             out.append(row)
@@ -254,6 +290,7 @@ def e4_plan_table() -> list[dict]:
 
 # ------------------------------------------------------------------ E5: random flips
 def e5_rows() -> list[dict]:
+    teacher = bench.teacher_proba(bench.load()["test_x"]).argmax(1)
     out = []
     for r in rows("e5"):
         run = load_run("e5", r["key"])
@@ -270,9 +307,11 @@ def e5_rows() -> list[dict]:
                 "defence": r["defence"] + ("" if r["defence"] == "flip" else f"-{r['mode']}"),
                 "requery": r["requery"],
                 "seed": r["seed"],
-                "agreement": r["agreement"],
-                "answers_changed": r["n_marked"] / r["n_queries"],
+                "agreement": float(np.mean(run["test_labels"] == teacher)),
+                "answers_changed": float(np.mean(planted >= 0)),
                 "triggers": len(ti),
+                "matches": ev["matches"],
+                "null_rate": ev["null_rate"],
                 "match_rate": ev["rate"],
                 "p_value": ev["p_value"],
                 "detected": ev["positive"],
@@ -406,6 +445,33 @@ def md_table(rws, cols=None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def plan_section():
+    plan = e4_plan_table()
+    write_csv(RESULTS / "e4_plan.csv", plan)
+    lines = [
+        r"\setlength{\tabcolsep}{3pt}",
+        r"\begin{tabular}{@{}ccccccc@{}}",
+        r"\toprule",
+        r"Repeat & Null & $n$ & $c$ & \multicolumn{3}{c}{Mean queries (rounded up)} \\",
+        r"\cmidrule(l){5-7}",
+        r"& & & & 1\% & 5\% & 9\% \\",
+        r"\midrule",
+    ]
+    for r in plan:
+        hit, null, _, n, c, *queries = r.values()
+        if null == 0.15 and hit != 0.3:
+            continue
+        cells = [str(hit), "0.15" if null == 0.15 else "$1/9$", str(n), str(c)]
+        cells.extend(f"{q:,}".replace(",", "{,}") for q in queries)
+        lines.append(" & ".join(cells) + r" \\")
+    lines.extend([r"\bottomrule", r"\end{tabular}", ""])
+    (RESULTS.parents[1] / "paper/e4_table.tex").write_text("\n".join(lines))
+    return (
+        "## E4 triggers needed\n\nTarget power under independent trials, p < 0.01. Query counts are rounded expectations for independent usable marks.\n\n"
+        + md_table(plan)
+    )
+
+
 def main():
     FIG.mkdir(exist_ok=True)
     md = ["# Results (generated by analysis.py)\n"]
@@ -428,7 +494,10 @@ def main():
         fig_survival(w1)
 
     fpr = e2_watermark_fpr(w1, "e1")
-    md += ["\n## E2 watermark false accusations\n", json.dumps(fpr) + "\n"]
+    md += [
+        "\n## E2 watermark (repeated checks on the same held-out models)\n",
+        json.dumps(fpr) + "\n",
+    ]
     fp = e2_fingerprints()
     write_csv(RESULTS / "e2_fingerprints.csv", fp)
     conf = confusion(fp, "shared") + confusion(fp, "idio")
@@ -448,9 +517,7 @@ def main():
     write_csv(RESULTS / "e4_power.csv", p4)
     if p4:
         fig_power(p4)
-    plan = e4_plan_table()
-    write_csv(RESULTS / "e4_plan.csv", plan)
-    md += ["\n## E4 triggers needed\n", md_table(plan)]
+    md += ["\n", plan_section()]
 
     r5 = e5_rows()
     write_csv(RESULTS / "e5_rows.csv", r5)
@@ -475,4 +542,21 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--replay-e2"]:
+        keyed = [r for r in rows("e1") if r["defence"] == "keyed"]
+        results = [
+            {"null": null, **e2_watermark_fpr(keyed, "e1", replay=True, null=null)}
+            for null in ("max", "reference")
+        ]
+        write_csv(RESULTS / "e2_replay.csv", results)
+        print(results)
+    elif sys.argv[1:] == ["--e5-only"]:
+        write_csv(RESULTS / "e5_replication.csv", e5_rows())
+    elif sys.argv[1:] == ["--plan"]:
+        path = RESULTS / "summary.md"
+        old = path.read_text()
+        path.write_text(
+            old[: old.index("## E4")] + plan_section() + "\n" + old[old.index("## E5") :]
+        )
+    else:
+        main()

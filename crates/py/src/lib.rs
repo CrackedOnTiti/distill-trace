@@ -209,26 +209,53 @@ fn idiosyncrasy(
 }
 
 #[pyfunction]
-#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, max_n=100_000))]
-fn triggers_needed(hit_rate: f64, null_rate: f64, alpha: f64, max_n: u64) -> Option<u64> {
-    core::verify::triggers_needed(hit_rate, null_rate, alpha, max_n)
+#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, max_n=100_000,power=0.8))]
+fn triggers_needed(
+    hit_rate: f64,
+    null_rate: f64,
+    alpha: f64,
+    max_n: u64,
+    power: f64,
+) -> PyResult<Option<u64>> {
+    Ok(trigger_plan(hit_rate, null_rate, alpha, power, max_n)?.map(|p| p.0))
 }
 
 #[pyfunction]
-fn binom_sf(k: u64, n: u64, p: f64) -> f64 {
-    core::stats::binom_sf(k, n, p)
+#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, power=0.8,max_n=100_000))]
+fn trigger_plan(
+    hit_rate: f64,
+    null_rate: f64,
+    alpha: f64,
+    power: f64,
+    max_n: u64,
+) -> PyResult<Option<(u64, u64)>> {
+    core::verify::trigger_plan(hit_rate, null_rate, alpha, power, max_n).map_err(err)
+}
+
+#[pyfunction]
+fn binom_sf(k: u64, n: u64, p: f64) -> PyResult<f64> {
+    if !(0.0..=1.0).contains(&p) {
+        return Err(PyValueError::new_err("p must lie in [0,1]"));
+    }
+    Ok(core::stats::binom_sf(k, n, p))
 }
 
 #[pyfunction]
 #[pyo3(signature = (k, n, confidence=0.95))]
-fn clopper_pearson(k: u64, n: u64, confidence: f64) -> (f64, f64) {
-    core::stats::clopper_pearson(k, n, confidence)
+fn clopper_pearson(k: u64, n: u64, confidence: f64) -> PyResult<(f64, f64)> {
+    if k > n || !(confidence > 0.0 && confidence < 1.0) {
+        return Err(PyValueError::new_err("need k <= n and confidence in (0,1)"));
+    }
+    Ok(core::stats::clopper_pearson(k, n, confidence))
 }
 
 #[pyfunction]
 #[pyo3(signature = (k, n, confidence=0.95))]
-fn upper_bound_rate(k: u64, n: u64, confidence: f64) -> f64 {
-    core::stats::upper_bound_rate(k, n, confidence)
+fn upper_bound_rate(k: u64, n: u64, confidence: f64) -> PyResult<f64> {
+    if k > n || !(confidence > 0.0 && confidence < 1.0) {
+        return Err(PyValueError::new_err("need k <= n and confidence in (0,1)"));
+    }
+    Ok(core::stats::upper_bound_rate(k, n, confidence))
 }
 
 #[pyfunction]
@@ -278,6 +305,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(shared_errors, m)?)?;
     m.add_function(wrap_pyfunction!(idiosyncratic_probes, m)?)?;
     m.add_function(wrap_pyfunction!(idiosyncrasy, m)?)?;
+    m.add_function(wrap_pyfunction!(trigger_plan, m)?)?;
     m.add_function(wrap_pyfunction!(triggers_needed, m)?)?;
     m.add_function(wrap_pyfunction!(binom_sf, m)?)?;
     m.add_function(wrap_pyfunction!(clopper_pearson, m)?)?;

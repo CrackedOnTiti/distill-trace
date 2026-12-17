@@ -184,6 +184,18 @@ def distill(xs: np.ndarray, probs: np.ndarray, cfg: DistillConfig | None = None)
     cfg = cfg or DistillConfig()
     x = torch.as_tensor(np.asarray(xs, dtype=np.float32))
     p = torch.as_tensor(np.asarray(probs, dtype=np.float32))
+    if x.ndim < 2 or x.numel() == 0 or not torch.isfinite(x).all():
+        raise ValueError("expected non-empty finite training inputs")
+    if (
+        p.ndim != 2
+        or len(p) != len(x)
+        or p.shape[1] < 2
+        or not torch.isfinite(p).all()
+        or (p < 0).any()
+        or (p > 1).any()
+        or ((p.sum(1) - 1).abs() > 1e-6).any()
+    ):
+        raise ValueError("expected one probability distribution per input")
     p = p / p.sum(1, keepdim=True)
     y = p.argmax(1)
     k = p.shape[1]

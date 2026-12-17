@@ -27,9 +27,10 @@ the smallest input that shows the problem.
   with owner-only permissions on Unix (on Windows, protect it with ACLs yourself). Keys
   shorter than 16 bytes are refused. The key is never printed or written to reports, and
   the `Debug` output of the watermark hides it.
-- The watermark uses HMAC-SHA-256, so without the key an attacker cannot tell which
-  inputs are marked or predict the planted label. Anyone holding the key can, so treat it
-  like a signing key.
+- HMAC hides candidate selection under a secret key. Output patterns such as a
+  flat tail, loss filtering or cap-induced changes on repeats can reveal likely marks.
+  Keep the key separate from the ordered inputs and original probabilities needed
+  for replay. See [evidence handling](docs/GRC.md).
 
 ## Testing
 

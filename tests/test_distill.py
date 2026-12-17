@@ -84,3 +84,10 @@ def test_jitter_is_identity_at_zero_and_keeps_shape():
 def test_param_count_close_to_course_student():
     n = sum(p.numel() for p in SmallCNN().parameters())
     assert 100_000 < n < 110_000
+
+
+@pytest.mark.parametrize("row", [[0, 0], [np.nan, 1], [-1, 2], [0.1, 0.1]])
+def test_distill_rejects_bad_probabilities(row):
+    x, _ = _toy(1)
+    with pytest.raises(ValueError):
+        distill(x, [row])

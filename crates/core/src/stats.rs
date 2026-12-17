@@ -21,17 +21,54 @@ pub fn binom_sf(k: u64, n: u64, p: f64) -> f64 {
     if k > n {
         return 0.0;
     }
-    let logs: Vec<f64> = (k..=n).map(|i| log_pmf(i, n, p)).collect();
-    let m = logs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if m == f64::NEG_INFINITY {
-        return 0.0;
+    if p == 0.0 || p == 1.0 {
+        return p;
     }
-    (m.exp() * logs.iter().map(|v| (v - m).exp()).sum::<f64>()).min(1.0)
+    if k == n {
+        return p.powf(n as f64);
+    }
+    if k as f64 > n as f64 * p {
+        tail(k, n, p, true)
+    } else {
+        1.0 - tail(k - 1, n, p, false)
+    }
+}
+
+// Sum away from the mode. Scale by the first mass before exponentiation
+// so even a subnormal first mass can contribute to a representable tail.
+fn tail(k: u64, n: u64, p: f64, upper: bool) -> f64 {
+    let mut i = k;
+    let mut sum = 1.0;
+    let mut term = 1.0;
+    while if upper { i < n } else { i > 0 } {
+        if upper {
+            term *= (n - i) as f64 / (i + 1) as f64 * p / (1.0 - p);
+            i += 1;
+        } else {
+            term *= i as f64 / (n - i + 1) as f64 * (1.0 - p) / p;
+            i -= 1;
+        }
+        if sum + term == sum {
+            break;
+        }
+        sum += term;
+    }
+    (log_pmf(k, n, p) + sum.ln()).exp().min(1.0)
 }
 
 /// P(X <= k) for X ~ Binomial(n, p).
 pub fn binom_cdf(k: u64, n: u64, p: f64) -> f64 {
-    1.0 - binom_sf(k + 1, n, p)
+    if k >= n || p == 0.0 {
+        return 1.0;
+    }
+    if p == 1.0 {
+        return 0.0;
+    }
+    if (k as f64) < n as f64 * p {
+        tail(k, n, p, false)
+    } else {
+        1.0 - binom_sf(k + 1, n, p)
+    }
 }
 
 fn bisect(f: impl Fn(f64) -> bool) -> f64 {
@@ -96,6 +133,7 @@ mod tests {
 
     #[test]
     fn tiny_p_values_do_not_underflow_to_garbage() {
+        assert!((binom_cdf(0, 100, 0.5) / 0.5f64.powi(100) - 1.0).abs() < 1e-12);
         let p = binom_sf(40, 40, 0.1);
         assert!(p > 0.0 && (p.log10() + 40.0).abs() < 1e-9);
     }

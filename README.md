@@ -7,7 +7,7 @@
 
 # distill-trace
 
-**Theft you can't stop, theft you can prove.**<br>
+**What distilled students inherit from their teachers.**<br>
 Keyed watermarks, fingerprints and evidence reports for models copied through their prediction API.
 
 [![CI](https://github.com/CrackedOnTiti/distill-trace/actions/workflows/ci.yml/badge.svg)](https://github.com/CrackedOnTiti/distill-trace/actions/workflows/ci.yml)
@@ -23,8 +23,7 @@ Keyed watermarks, fingerprints and evidence reports for models copied through th
 ---
 
 Someone queried your model's prediction API and trained their own model on the answers.
-You cannot stop that from the outputs alone: any answer good enough for a legitimate user
-is also a training label. This project is about the next question. **Can you show
+Even a noisy answer can provide a training label. This project is about the next question. **Can you show
 afterwards that a suspect model was distilled from yours, and how sure can you be?**
 
 <table>
@@ -33,8 +32,7 @@ afterwards that a suspect model was distilled from yours, and how sure can you b
 
 **Keyed API watermarks**<br>
 A small, secret share of answers carries a wrong label chosen by HMAC-SHA-256. A
-distilled copy inherits the signature, only the key holder can check it, and the
-trigger set can be rebuilt later from the query log.
+student may repeat these labels. The owner can replay a complete session to recover the triggers.
 
 </td>
 <td width="50%" valign="top">
@@ -65,7 +63,7 @@ JSON and Markdown with input hashes, the decision, its strength, what the result
 <td valign="top">
 
 **Planning**<br>
-How many triggers, and how many attacker queries, a check needs before you rely on it.
+Minimum trigger count for a target power and expected queries under a stated yield.
 
 </td>
 <td valign="top">
@@ -78,8 +76,7 @@ case. No Docker, no Node, no Python.
 </tr>
 </table>
 
-It comes with the experiments of the accompanying paper, *Theft You Can't Stop, Theft
-You Can Prove: What Distilled Students Inherit From Their Teachers*, run on the
+It comes with the experiments of the accompanying paper, *What Distilled Students Inherit From Their Teachers*, run on the
 model-distillation benchmark of the course AI Security and Ethics (BIT, Fall 2026).
 
 ## Quick start
@@ -119,20 +116,33 @@ flowchart LR
     classDef key fill:#257de0,color:#fff,stroke:#257de0
 ```
 
-1. **Mark.** For each query, the key and a hash of the input decide whether the answer is
-   marked and which wrong label it gets. The same input always gets the same answer, so
-   asking again reveals nothing.
-2. **Rebuild.** Later, the key and the query log give back the exact trigger set: there is
-   no state to keep besides the log you already have.
-3. **Verify.** Ask the suspect for its labels on the triggers. A copy repeats planted
-   labels far more often than chance or your own reference models do; the test says how
-   unlikely that would be for an innocent model.
+1. **Mark.** HMAC selects candidates and offsets from the original top class.
+   The default 10% cap can veto a mark at any prefix of the session. Set
+   `--max-rate 1` (Python `max_rate=1`) for order-independent answers with fixed
+   model outputs. Averaging identical replies then preserves the mark. A stream
+   containing only one marked input would be 100% marked, so even a cache cannot
+   give both guarantees. Limit traffic separately if you choose this setting.
+2. **Rebuild.** Keep the original key securely, the ordered inputs including repeats,
+   clean probability rows, class order, model and preprocessing versions, and all
+   settings (rate, cap, mode, dominant probability and quantisation). Replay each
+   session from reset. A partial log misses prior counters and the set of digests
+   already recorded. The CLI starts fresh each invocation. A digest cannot recover
+   an input. Quantisation merges values in a bin and tiny changes across a boundary
+   can change the digest. See [evidence handling](docs/GRC.md).
+3. **Verify.** Fix the unique probes, key, suspect and test before inspecting results.
+   Under a fixed binomial null, the p-value is the probability of at least this
+   many matches. It does not give the probability that a model was copied.
 
 ## What we found
 
-On that benchmark: MNIST, a scikit-learn MLP teacher, 500 queries, and a tuned
-distillation attack reaching 94% agreement. The figures are built from
-`experiments/results` by `experiments/readme_figures.py`.
+The course benchmark allows **500 queries** to a pool of 1,000 MNIST images.
+Our tuned student reached 94% label agreement with the MLP teacher.
+In local experiments we also tried 250 and 1,000 queries to see how the
+budget affects watermark survival. The keyed watermark extends the course
+defence interface by using the query image. The platform limits label changes
+to 10% per session. E5 also explores a 10.8% cap and uncapped replay offline.
+
+The figures are built from `experiments/results` by `experiments/readme_figures.py`.
 
 ### 1. A copy inherits the watermark when it memorises
 
@@ -150,13 +160,20 @@ epochs they repeat about as many as an independent model would by chance.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/false-accusations-dark.png">
-  <img src="docs/img/false-accusations-light.png" alt="Left: innocent models built like the owner's share 60% of its mistakes, real copies 41%. Right: all 180 copies and the innocent panel on the keyed watermark; 0 false accusations in 3,420 tests.">
+  <img src="docs/img/false-accusations-light.png" alt="Left: innocent models built like the owner's share 60% of its mistakes, real copies 41%. Right: all 180 copies and the innocent panel on the keyed watermark; 0 of 19 held-out models flagged across 180 runs.">
 </picture>
 
 **Natural fingerprints measure similarity, not copying.** Innocent models built the same
 way as the owner's, on other data, shared 60% of the owner's mistakes; real copies shared
 41%. Agreement is no better: honest models agreed with the teacher more than the copies
-did. **The keyed watermark never accused an innocent model** (0 of 3,420 tests).
+did. The keyed watermark flagged **0 of 19 held-out models** across 180 runs
+(0/3,420 checks). Replay found only 30 distinct trigger sets. Models, keys and probes recur. These counts do not estimate a
+population error rate with 3,420 independent trials. Six other CNNs calibrated the test.
+
+In a separate paired check with five new keys, the same CNN recipe and 500 images per
+seed, the chance test flagged 0/5 ground-truth students, 0/5 students of unrelated
+teachers and 4/5 students of the marked API. One marked student matched 7/23
+(`p = 0.01022`), below the required count.
 
 ### 3. What an informed attacker can do
 
@@ -167,8 +184,7 @@ did. **The keyed watermark never accused an innocent model** (0 of 3,420 tests).
 
 **Swap mode beats shape filters, keyed beats random flips.** A filter for flat-tailed
 answers removes every dominant mark and almost no swapped one. An attacker who asks each
-input three times sees and averages away random flips; keyed marks are the same every
-time. A 10% loss filter (drop the answers your first model finds least plausible, train
+input three times sees and averages away random flips; capped keyed answers varied on 7/830 inputs per mode, versus 0/830 in uncapped replay. A 10% loss filter (drop the answers your first model finds least plausible, train
 again) removes both modes at no cost in agreement: the watermark is evidence against
 careless copies, not a lock.
 
@@ -176,13 +192,17 @@ careless copies, not a lock.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/plan-dark.png">
-  <img src="docs/img/plan-light.png" alt="Triggers needed for p below 0.01 as a function of the share of planted labels a copy repeats, for nulls of 11.1% and 15%. Memorising copies need fewer than 10 triggers; a copy repeating 30% needs 27.">
+  <img src="docs/img/plan-light.png" alt="Triggers needed for p below 0.01 as a function of the share of planted labels a copy repeats, for nulls of 11.1% and 15%. At 80% power and the chance null a copy repeating 30% needs 44.">
 </picture>
 
-`distill-trace plan` answers this before you rely on a check. A copy that repeats 30% of
-the planted labels needs about 27 triggers at the chance null, about 540 queries at a 5%
-marking rate, which is close to the 500 the course gives the attacker. At the course
-attack's 38 to 44%, 12 to 24 triggers are enough depending on the null.
+For a 30% repeat rate, null 1/9 and `p < 0.01`, the first design reaching 80% power
+uses **44 triggers and at least 11 matches**. At 90% and 95% the designs are 57/13
+and 69/15 (triggers/matches). Use `--power` or Python
+`trigger_plan(0.3, 1/9, power=0.9)`. The count-only `triggers_needed` now defaults
+to 80% power. These are fixed-sample designs for independent trials.
+At an independent 5% usable yield, 44 triggers take 880 queries on average, beyond
+the course budget of 500. This is no delivery guarantee. Duplicates, caps and
+tied swap rows can all reduce yield.
 
 The paper, the tables and the full figures are in `paper/` and `experiments/`.
 
@@ -213,7 +233,7 @@ distill-trace verify --triggers triggers.npz --suspect suspect.npy \
     --json evidence.json --report evidence.md              # test a suspect
 distill-trace fingerprint --owner owner.npy --suspect suspect.npy \
     --select a.npy b.npy --reference c.npy d.npy           # screening without a watermark
-distill-trace plan --hit-rate 0.3 --null-rate 0.111 --mark-rate 0.05
+distill-trace plan --hit-rate 0.3 --null-rate 0.111 --mark-rate 0.05 --power 0.8
 ```
 
 Inputs and outputs are NumPy `.npy` / `.npz` files, and outputs are never overwritten
@@ -227,7 +247,10 @@ without `--force`.
 
 Defaults follow the paper: swap mode, a 5% marking rate capped at 10% of answers, inputs
 hashed after 8-bit quantisation, and a `max` null (the stricter of chance and the
-reference models' 95% upper bound).
+reference models' nominal pooled 95% upper bound). Correlation across models or
+probes can invalidate that bound. The match interval assumes independent trials
+with a common probability. Adjust for repeated testing, for example by dividing
+alpha by the number of planned checks.
 
 ## Web page
 
@@ -277,13 +300,26 @@ augmentation, loss filtering), used by the experiments.
 ```bash
 pip install -e ".[experiments,dev]"
 python experiments/check_course.py    # optional: compare with the course's reference code
-python experiments/innocents.py       # 25 innocent models (about 10 minutes on 4 cores)
-python experiments/grids.py           # E1, E3, E5: 285 attack runs (about 40 minutes)
+python experiments/controls.py        # paired E2 students and E5 response replay
+python experiments/analysis.py --plan  # standalone E4 planning table, no training
+python experiments/innocents.py       # train the 25-model panel
+python experiments/analysis.py --replay-e2  # regenerate E1 probes and test the panel
+python experiments/grids.py           # E1, E3, E5: 285 attack runs
+python experiments/analysis.py --e5-only  # E5 replication rows from local predictions
 python experiments/analysis.py        # tables, figures, results/summary.md
 python experiments/case_study.py      # the CLI end to end on one copy and one innocent model
 python experiments/readme_figures.py  # the figures in this README, light and dark
 cd paper && latexmk -pdf main.tex
 ```
+
+Run the grids in a fresh checkout to keep the published summaries separate.
+A JSON summary alone cannot resume analysis without the local predictions.
+To repeat only E5, run `python experiments/grids.py e5` after training the panel,
+then `python experiments/analysis.py --e5-only`. Set `WORKERS` to limit CPU jobs.
+The correction runs used Python 3.12, CPU torch 2.16.0, NumPy 2.5.5 and
+scikit-learn 1.10.0. The [E5 rerun](experiments/results/e5_replication.csv)
+reproduced the group detection counts. Repeated-query swap matches averaged
+44.80% versus 38.47% originally. The figures retain the original student results.
 
 MNIST is downloaded once and checked against its SHA-256. The course's reference code is
 not part of this repository; `check_course.py` uses it only if you point it at a copy.
@@ -306,8 +342,8 @@ Read its last section before using a result outside your team.
 ## Limits
 
 The benchmark is small and the attacker in our experiments is not adaptive beyond the
-countermeasures we tried. A positive test shows a model was trained on your API's
-answers; it does not show who did it or under which agreement. A negative test does not
+countermeasures we tried. A significant match supports possible exposure to marked
+answers. It cannot establish ownership, attribution or a breach of law or contract. A negative test does not
 show innocence. Marking answers means some legitimate users get wrong answers: disclose
 it, and do not use it where a wrong answer can cause harm.
 

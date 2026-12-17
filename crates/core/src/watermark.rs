@@ -2,11 +2,10 @@
 //!
 //! The owner wraps the model's output. For a small, key-dependent share of inputs the
 //! API answers with a chosen wrong class instead of the model's own top-1. Selection and
-//! the planted class both come from an HMAC of the input digest, so:
-//!
-//! * the same input always gets the same answer (re-querying reveals nothing),
-//! * without the key nobody can tell which inputs are marked,
-//! * the owner can rebuild the trigger set from a query log at any time.
+//! the planted class both come from an HMAC of the input digest.
+//! With fixed model outputs, max_rate=1 makes answers independent of order.
+//! A lower cap may veto a selection. Replay from reset in the original order
+//! with the same inputs, probabilities, configuration and key.
 //!
 //! A model distilled from these answers tends to repeat the planted labels on the
 //! marked inputs, while an independently trained model has no reason to. The idea is
@@ -117,6 +116,9 @@ impl Watermark {
         if !(cfg.dominant > 0.0 && cfg.dominant <= 1.0) {
             bail!("dominant must be in (0, 1]");
         }
+        if matches!(cfg.quantize, Some(0 | 65536..)) {
+            bail!("quantize must be in 1..=65535");
+        }
         Ok(Watermark {
             key: Zeroizing::new(key.to_vec()),
             cfg,
@@ -148,12 +150,12 @@ impl Watermark {
 
     /// Planted class for an input with this digest and model label, if it is marked.
     pub fn decide(&self, digest: &InputDigest, label: usize, num_classes: usize) -> Option<usize> {
-        if num_classes < 2 {
+        if num_classes < 2 || label >= num_classes {
             return None;
         }
         let mac = self.mac(digest);
         let u = u64::from_be_bytes(mac[..8].try_into().unwrap()) as f64 / 2f64.powi(64);
-        if u >= self.cfg.rate {
+        if self.cfg.rate < 1.0 && u >= self.cfg.rate {
             return None;
         }
         let offset =
@@ -172,19 +174,32 @@ impl Watermark {
         probs: &mut [f64],
         num_classes: usize,
     ) -> Result<Vec<Option<usize>>> {
-        let item: usize = item_shape.iter().product();
-        if item == 0 || num_classes < 2 {
+        let Some(item) = item_shape.iter().try_fold(1usize, |a, b| a.checked_mul(*b)) else {
+            bail!("input shape overflow")
+        };
+        if inputs.is_empty() || item == 0 || num_classes < 2 {
             bail!("empty input shape or fewer than two classes");
         }
         if inputs.len() % item != 0 {
             bail!("inputs do not split into items of shape {item_shape:?}");
         }
         let n = inputs.len() / item;
-        if probs.len() != n * num_classes {
+        if n.checked_mul(num_classes) != Some(probs.len()) {
             bail!(
                 "expected {n} x {num_classes} probabilities, got {}",
                 probs.len()
             );
+        }
+        // Validate the whole batch before consuming any cap budget.
+        validate_probs(probs, num_classes)?;
+        if self.cfg.mode == Mode::Dominant && self.cfg.dominant <= 1.0 / num_classes as f64 {
+            bail!("dominant must exceed 1/K");
+        }
+        if inputs
+            .iter()
+            .any(|&v| !v.is_finite() || (self.cfg.quantize.is_none() && !(v as f32).is_finite()))
+        {
+            bail!("non-finite input or float32 overflow");
         }
         let mut out = vec![None; n];
         for i in 0..n {
@@ -205,8 +220,8 @@ impl Watermark {
             }
             match self.cfg.mode {
                 Mode::Swap => {
-                    if row[planted] == row[top] {
-                        continue; // a swap would not change the label
+                    if row.iter().filter(|&&p| p == row[top]).count() > 1 {
+                        continue; // no unique planted maximum
                     }
                     row.swap(top, planted);
                 }
@@ -249,6 +264,20 @@ impl Watermark {
     pub fn triggers(&self) -> &[Trigger] {
         &self.triggers
     }
+}
+
+pub(crate) fn validate_probs(values: &[f64], k: usize) -> Result<()> {
+    if k < 2
+        || values.is_empty()
+        || values.chunks(k).any(|row| {
+            row.len() != k
+                || row.iter().any(|p| !(0.0..=1.0).contains(p))
+                || (row.iter().sum::<f64>() - 1.0).abs() > 1e-6
+        })
+    {
+        bail!("expected finite probabilities in [0,1] summing to one per row");
+    }
+    Ok(())
 }
 
 pub(crate) fn argmax(row: &[f64]) -> usize {

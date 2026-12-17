@@ -12,12 +12,13 @@ import numpy as np
 
 from . import _core
 from .evidence import Evidence
+from .verify import _label_values
 
 Predict = Callable[[np.ndarray], np.ndarray]
 
 
 def _labels(f: Predict, xs) -> list[int]:
-    return np.asarray(f(xs)).astype(np.int64).ravel().tolist()
+    return _label_values(f(xs))
 
 
 def shared_errors(
@@ -33,7 +34,7 @@ def shared_errors(
             _labels(owner, xs),
             _labels(suspect, xs),
             [_labels(f, xs) for f in references],
-            np.asarray(labels).astype(np.int64).ravel().tolist(),
+            _label_values(labels),
             alpha,
         )
     )

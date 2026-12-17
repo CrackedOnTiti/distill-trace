@@ -299,13 +299,13 @@ function verdictText(ev) {
     return {
       title: wm ? "Watermark detected" : "Fingerprint match",
       body: wm
-        ? "The suspect repeats the labels your API planted far more often than an independent model would. It behaves like a model trained on your API's answers."
+        ? "The match exceeds the stated null threshold. It supports possible exposure to marked answers, without establishing ownership or attribution."
         : "The suspect shares your model's unusual answers more often than the reference models. Treat this as a reason to investigate, not as proof of copying.",
     };
   return {
     title: "No conclusion",
     body: wm
-      ? "The suspect does not repeat the planted labels more than an independent model would. This does not show it is innocent, only that this test found nothing."
+      ? "The test did not reach significance. Exposure remains possible, especially with few triggers."
       : "The suspect is not closer to your model than the reference models are. This does not show it is innocent.",
   };
 }
@@ -581,7 +581,7 @@ function renderWatermark(out, res, rebuild) {
         el("div", { class: "t", text: `${res.triggers.length} triggers ${rebuild ? "rebuilt" : "planted"}` }),
         el("p", {
           text: rebuild
-            ? "Rebuilt from the key and the query log alone. Ask the suspect for labels on these inputs, then verify."
+            ? "Replayed with the supplied settings, key, inputs and probabilities. Ask the suspect for labels on these inputs, then verify."
             : "Return the marked answers instead of the raw ones, and keep the trigger set with the key.",
         })
       )
@@ -645,18 +645,20 @@ function syncOutputs() {
 async function runPlan() {
   syncOutputs();
   const body = {
+    power: num(planForm, "power"),
     hit_rate: num(planForm, "hit_rate"),
     null_rate: num(planForm, "null_rate"),
     alpha: num(planForm, "alpha") ?? 0.01,
     mark_rate: num(planForm, "mark_rate"),
   };
   try {
+    if (body.power == null) throw new Error("Enter a target power.");
     const r = await api("plan", body);
     const card = el("div", { class: "card" });
     if (r.triggers == null) {
       card.append(
         el("div", { class: "big", text: "Not reachable" }),
-        el("p", { class: "lead", text: "A copy that repeats the planted labels no more often than an innocent model cannot be told apart from it, however many triggers you collect." })
+        el("p", { class: "lead", text: "Use a repeat rate above the null. Search limited to 100,000 triggers." })
       );
     } else {
       card.append(
@@ -664,17 +666,17 @@ async function runPlan() {
         el("div", { class: "big" }, `≈ ${r.triggers}`, el("small", { text: "triggers" })),
         el("p", {
           class: "lead",
-          text: `A copy that repeats ${pct(body.hit_rate, 0)} of the planted labels is expected to reach p < ${body.alpha} against a null rate of ${pct(body.null_rate)} with about this many triggers.`,
+          text: `Reject at ${r.critical} or more matches (p < ${body.alpha}). Power at least ${pct(r.power)} for independent triggers with repeat rate ${pct(body.hit_rate)}.`,
         })
       );
       if (r.queries != null)
         card.append(
           el("h3", { text: "Attacker queries" }),
           el("div", { class: "big" }, `≈ ${r.queries.toLocaleString()}`, el("small", { text: "queries" })),
-          el("p", { class: "lead", text: `At a mark rate of ${pct(body.mark_rate)}, the attacker has to send about this many queries before the trigger set is large enough.` })
+          el("p", { class: "lead", text: `At a mark rate of ${pct(body.mark_rate)}, this is a rounded expectation assuming independent usable marks. Repeats and caps can reduce yield.` })
         );
     }
-    const args = ["distill-trace plan", `--hit-rate ${body.hit_rate}`, `--null-rate ${body.null_rate}`, `--alpha ${body.alpha}`];
+    const args = ["distill-trace plan", `--power ${body.power}`, `--hit-rate ${body.hit_rate}`, `--null-rate ${body.null_rate}`, `--alpha ${body.alpha}`];
     if (body.mark_rate) args.push(`--mark-rate ${body.mark_rate}`);
     fill(planOut, card, el("div", { class: "card" }, el("h3", { text: "Reproduce with the command line" }), codeBlock(args.join(" "))));
   } catch (err) {

@@ -93,18 +93,21 @@ flat-tail filter
 | swap | 5 | 4.6 | 0.2 | 23.8 |
 
 ## E4 triggers needed
-| repeat_rate | null | triggers | queries_at_0.01 | queries_at_0.05 | queries_at_0.09 |
-|---|---|---|---|---|---|
-| 0.2 | 0.111 | 90 | 9000 | 1800 | 1000 |
-| 0.2 | 0.15 | 315 | 31500 | 6300 | 3500 |
-| 0.3 | 0.111 | 27 | 2700 | 540 | 300 |
-| 0.3 | 0.15 | 47 | 4700 | 940 | 523 |
-| 0.5 | 0.111 | 8 | 800 | 160 | 89 |
-| 0.5 | 0.15 | 10 | 1000 | 200 | 112 |
-| 0.8 | 0.111 | 4 | 400 | 80 | 45 |
-| 0.8 | 0.15 | 5 | 500 | 100 | 56 |
-| 1 | 0.111 | 3 | 300 | 60 | 34 |
-| 1 | 0.15 | 3 | 300 | 60 | 34 |
+
+Target power under independent trials, p < 0.01. Query counts are rounded expectations for independent usable marks.
+
+| repeat_rate | null | power_target | triggers | critical | queries_at_0.01 | queries_at_0.05 | queries_at_0.09 |
+|---|---|---|---|---|---|---|---|
+| 0.2 | 0.111 | 0.8 | 159 | 28 | 15900 | 3180 | 1767 |
+| 0.2 | 0.15 | 0.8 | 568 | 106 | 56800 | 11360 | 6312 |
+| 0.3 | 0.111 | 0.8 | 44 | 11 | 4400 | 880 | 489 |
+| 0.3 | 0.15 | 0.8 | 73 | 19 | 7300 | 1460 | 812 |
+| 0.5 | 0.111 | 0.8 | 12 | 5 | 1200 | 240 | 134 |
+| 0.5 | 0.15 | 0.8 | 17 | 7 | 1700 | 340 | 189 |
+| 0.8 | 0.111 | 0.8 | 4 | 3 | 400 | 80 | 45 |
+| 0.8 | 0.15 | 0.8 | 6 | 4 | 600 | 120 | 67 |
+| 1 | 0.111 | 0.8 | 3 | 3 | 300 | 60 | 34 |
+| 1 | 0.15 | 0.8 | 3 | 3 | 300 | 60 | 34 |
 
 ## E5 random flips vs keyed
 | defence | requery | runs | agreement | answers_changed | triggers | match_rate | p_value | detected | inconsistent_inputs |
