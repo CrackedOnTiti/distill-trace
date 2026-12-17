@@ -43,7 +43,14 @@ def verify_watermark(
 
 
 def triggers_needed(
-    hit_rate: float, null_rate: float, alpha: float = 0.01, max_n: int = 100_000
+    hit_rate: float, null_rate: float, alpha: float = 0.01, max_n: int = 100_000, power: float = 0.8
 ) -> int | None:
-    """Smallest trigger set where a model with ``hit_rate`` is expected to pass."""
-    return _core.triggers_needed(hit_rate, null_rate, alpha, max_n)
+    """Smallest trigger set reaching the target binomial power."""
+    return _core.triggers_needed(hit_rate, null_rate, alpha, max_n, power)
+
+
+def trigger_plan(
+    hit_rate: float, null_rate: float, alpha: float = 0.01, power: float = 0.8, max_n: int = 100_000
+) -> tuple[int, int] | None:
+    """Minimum (independent triggers, rejecting hits) for p < alpha, or None."""
+    return _core.trigger_plan(hit_rate, null_rate, alpha, power, max_n)

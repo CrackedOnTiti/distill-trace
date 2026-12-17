@@ -9,7 +9,7 @@ Python API, the CLI and the experiments run the same code. :mod:`distill_trace.d
 from ._core import __version__
 from .evidence import Evidence
 from .fingerprint import idiosyncrasy, idiosyncratic_probes, shared_errors
-from .verify import triggers_needed, verify_watermark
+from .verify import trigger_plan, triggers_needed, verify_watermark
 from .watermark import KeyedWatermark, input_digest
 
 __all__ = [
@@ -20,6 +20,7 @@ __all__ = [
     "idiosyncratic_probes",
     "input_digest",
     "shared_errors",
+    "trigger_plan",
     "triggers_needed",
     "verify_watermark",
 ]

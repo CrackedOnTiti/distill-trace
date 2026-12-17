@@ -209,9 +209,27 @@ fn idiosyncrasy(
 }
 
 #[pyfunction]
-#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, max_n=100_000))]
-fn triggers_needed(hit_rate: f64, null_rate: f64, alpha: f64, max_n: u64) -> Option<u64> {
-    core::verify::triggers_needed(hit_rate, null_rate, alpha, max_n)
+#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, max_n=100_000,power=0.8))]
+fn triggers_needed(
+    hit_rate: f64,
+    null_rate: f64,
+    alpha: f64,
+    max_n: u64,
+    power: f64,
+) -> PyResult<Option<u64>> {
+    Ok(trigger_plan(hit_rate, null_rate, alpha, power, max_n)?.map(|p| p.0))
+}
+
+#[pyfunction]
+#[pyo3(signature = (hit_rate, null_rate, alpha=0.01, power=0.8,max_n=100_000))]
+fn trigger_plan(
+    hit_rate: f64,
+    null_rate: f64,
+    alpha: f64,
+    power: f64,
+    max_n: u64,
+) -> PyResult<Option<(u64, u64)>> {
+    core::verify::trigger_plan(hit_rate, null_rate, alpha, power, max_n).map_err(err)
 }
 
 #[pyfunction]
@@ -278,6 +296,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(shared_errors, m)?)?;
     m.add_function(wrap_pyfunction!(idiosyncratic_probes, m)?)?;
     m.add_function(wrap_pyfunction!(idiosyncrasy, m)?)?;
+    m.add_function(wrap_pyfunction!(trigger_plan, m)?)?;
     m.add_function(wrap_pyfunction!(triggers_needed, m)?)?;
     m.add_function(wrap_pyfunction!(binom_sf, m)?)?;
     m.add_function(wrap_pyfunction!(clopper_pearson, m)?)?;

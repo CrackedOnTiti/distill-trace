@@ -25,7 +25,7 @@ use crate::error::{bail, Error, Result};
 use crate::fingerprint;
 use crate::npy::{npy_bytes, npz_bytes, read_npy, read_npz, Array};
 use crate::report::{self, InputFile};
-use crate::verify::{triggers_needed, verify_watermark, Null};
+use crate::verify::{trigger_plan, verify_watermark, Null};
 use crate::watermark::{Config, Mode};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -432,6 +432,7 @@ pub struct MarkReq {
 
 #[derive(Deserialize)]
 pub struct PlanReq {
+    pub power: Option<f64>,
     pub hit_rate: f64,
     pub null_rate: f64,
     #[serde(default = "default_alpha")]
@@ -628,20 +629,17 @@ pub fn mark(r: MarkReq) -> Result<Value> {
 }
 
 pub fn plan(r: PlanReq) -> Result<Value> {
-    for (name, v) in [("hit rate", r.hit_rate), ("null rate", r.null_rate)] {
-        if !(0.0..=1.0).contains(&v) {
-            bail!("{name} must be between 0 and 1");
-        }
+    if r.mark_rate.is_some_and(|m| !(m > 0.0 && m <= 1.0)) {
+        bail!("mark rate must lie in (0,1]");
     }
-    if !(r.alpha > 0.0 && r.alpha < 1.0) {
-        bail!("alpha must be between 0 and 1");
-    }
-    let n = triggers_needed(r.hit_rate, r.null_rate, r.alpha, 100_000);
+    let power = r.power.unwrap_or(0.8);
+    let plan = trigger_plan(r.hit_rate, r.null_rate, r.alpha, power, 100_000)?;
+    let n = plan.map(|p| p.0);
     let queries = match (n, r.mark_rate) {
         (Some(n), Some(m)) if m > 0.0 => Some((n as f64 / m).ceil()),
         _ => None,
     };
-    Ok(json!({ "triggers": n, "queries": queries }))
+    Ok(json!({ "triggers": n,"critical":plan.map(|p|p.1),"power":power, "queries": queries }))
 }
 
 /// The demo case, as the files an owner would have.
@@ -751,7 +749,8 @@ mod tests {
         for name in ["planted", "index", "true", "digest"] {
             let a = read_npz(Cursor::new(&ours), &[name]).unwrap();
             let b = read_npz(Cursor::new(shipped), &[name]).unwrap();
-            assert_eq!(a[0].labels().unwrap(), b[0].labels().unwrap(), "{name}");
+            assert_eq!(a[0].shape, b[0].shape);
+            assert_eq!(a[0].as_f64(), b[0].as_f64(), "{name}");
         }
         assert_eq!(r["triggers"].as_array().unwrap().len(), 18);
     }
@@ -789,7 +788,14 @@ mod tests {
 
     #[test]
     fn plan_matches_the_command_line() {
+        let request: PlanReq =
+            serde_json::from_str(r#"{"hit_rate":0.3,"null_rate":0.1111111111111111,"power":0.95}"#)
+                .unwrap();
+        let response = plan(request).unwrap();
+        assert_eq!(response["triggers"], 69);
+        assert_eq!(response["critical"], 15);
         let r = plan(PlanReq {
+            power: None,
             hit_rate: 0.3,
             null_rate: 1.0 / 9.0,
             alpha: 0.01,
@@ -797,9 +803,13 @@ mod tests {
         })
         .unwrap();
         let n = r["triggers"].as_u64().unwrap();
-        assert_eq!(Some(n), triggers_needed(0.3, 1.0 / 9.0, 0.01, 100_000));
+        assert_eq!(
+            Some(n),
+            crate::verify::triggers_needed(0.3, 1.0 / 9.0, 0.01, 100_000)
+        );
         assert_eq!(r["queries"].as_f64().unwrap(), (n as f64 / 0.05).ceil());
         assert!(plan(PlanReq {
+            power: None,
             hit_rate: 2.0,
             null_rate: 0.1,
             alpha: 0.01,

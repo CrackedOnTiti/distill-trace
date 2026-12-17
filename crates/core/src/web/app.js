@@ -645,18 +645,20 @@ function syncOutputs() {
 async function runPlan() {
   syncOutputs();
   const body = {
+    power: num(planForm, "power"),
     hit_rate: num(planForm, "hit_rate"),
     null_rate: num(planForm, "null_rate"),
     alpha: num(planForm, "alpha") ?? 0.01,
     mark_rate: num(planForm, "mark_rate"),
   };
   try {
+    if (body.power == null) throw new Error("Enter a target power.");
     const r = await api("plan", body);
     const card = el("div", { class: "card" });
     if (r.triggers == null) {
       card.append(
         el("div", { class: "big", text: "Not reachable" }),
-        el("p", { class: "lead", text: "A copy that repeats the planted labels no more often than an innocent model cannot be told apart from it, however many triggers you collect." })
+        el("p", { class: "lead", text: "Use a repeat rate above the null. Search limited to 100,000 triggers." })
       );
     } else {
       card.append(
@@ -664,17 +666,17 @@ async function runPlan() {
         el("div", { class: "big" }, `≈ ${r.triggers}`, el("small", { text: "triggers" })),
         el("p", {
           class: "lead",
-          text: `A copy that repeats ${pct(body.hit_rate, 0)} of the planted labels is expected to reach p < ${body.alpha} against a null rate of ${pct(body.null_rate)} with about this many triggers.`,
+          text: `Reject at ${r.critical} or more matches (p < ${body.alpha}). Power at least ${pct(r.power)} for independent triggers with repeat rate ${pct(body.hit_rate)}.`,
         })
       );
       if (r.queries != null)
         card.append(
           el("h3", { text: "Attacker queries" }),
           el("div", { class: "big" }, `≈ ${r.queries.toLocaleString()}`, el("small", { text: "queries" })),
-          el("p", { class: "lead", text: `At a mark rate of ${pct(body.mark_rate)}, the attacker has to send about this many queries before the trigger set is large enough.` })
+          el("p", { class: "lead", text: `At a mark rate of ${pct(body.mark_rate)}, this is a rounded expectation assuming independent usable marks. Repeats and caps can reduce yield.` })
         );
     }
-    const args = ["distill-trace plan", `--hit-rate ${body.hit_rate}`, `--null-rate ${body.null_rate}`, `--alpha ${body.alpha}`];
+    const args = ["distill-trace plan", `--power ${body.power}`, `--hit-rate ${body.hit_rate}`, `--null-rate ${body.null_rate}`, `--alpha ${body.alpha}`];
     if (body.mark_rate) args.push(`--mark-rate ${body.mark_rate}`);
     fill(planOut, card, el("div", { class: "card" }, el("h3", { text: "Reproduce with the command line" }), codeBlock(args.join(" "))));
   } catch (err) {

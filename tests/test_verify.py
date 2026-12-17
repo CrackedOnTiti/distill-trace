@@ -58,3 +58,22 @@ def test_triggers_needed_monotone():
     a = triggers_needed(0.3, 1 / 9)
     b = triggers_needed(0.9, 1 / 9)
     assert a is not None and b is not None and b < a
+
+
+@pytest.mark.parametrize("power,n,c", [(0.8, 44, 11), (0.9, 57, 13), (0.95, 69, 15)])
+def test_plan_scipy_binom_sf(power, n, c):
+    from distill_trace import trigger_plan
+
+    assert trigger_plan(0.3, 1 / 9, power=power) == (n, c)
+    assert triggers_needed(0.3, 1 / 9, max_n=n - 1, power=power) is None
+    assert trigger_plan(1, 0.5, alpha=0.25) == (3, 3)
+    assert trigger_plan(1, 0) == (1, 1)
+    assert trigger_plan(0.1, 0.2) is None
+
+
+@pytest.mark.parametrize("bad", [0, 1, -1, np.nan, np.inf])
+def test_invalid_plan(bad):
+    with pytest.raises(ValueError):
+        triggers_needed(0.3, 0.1, power=bad)
+    with pytest.raises(ValueError):
+        triggers_needed(0.3, 0.1, alpha=bad)

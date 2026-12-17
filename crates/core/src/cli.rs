@@ -17,7 +17,7 @@ use crate::evidence::Evidence;
 use crate::fingerprint;
 use crate::npy::{load_npy, load_npz, save_npy, save_npz, Array};
 use crate::report;
-use crate::verify::{triggers_needed, verify_watermark, Null};
+use crate::verify::{trigger_plan, verify_watermark, Null};
 use crate::watermark::{Config, Mode, Watermark};
 
 #[derive(Parser, Debug)]
@@ -105,6 +105,8 @@ enum Cmd {
         null_rate: f64,
         #[arg(long, default_value_t = 0.01)]
         alpha: f64,
+        #[arg(long, default_value_t = 0.8)]
+        power: f64,
         /// Share of queries that get marked, to convert triggers into attacker queries
         #[arg(long)]
         mark_rate: Option<f64>,
@@ -513,26 +515,32 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
             null_rate,
             alpha,
             mark_rate,
-        } => match triggers_needed(hit_rate, null_rate, alpha, 100_000) {
-            None => {
-                println!("not reachable within 100000 triggers");
-                Ok(1)
+            power,
+        } => {
+            if mark_rate.is_some_and(|m| !(m > 0.0 && m <= 1.0)) {
+                bail!("mark rate must lie in (0,1]");
             }
-            Some(n) => {
-                println!(
-                    "about {n} triggers for a model that repeats {:.0}% of them (null {null_rate:.3}, alpha {alpha})",
+            match trigger_plan(hit_rate, null_rate, alpha, power, 100_000)? {
+                None => {
+                    println!("not reachable within 100000 triggers");
+                    Ok(1)
+                }
+                Some((n, c)) => {
+                    println!(
+                    "{n} triggers, reject at {c} or more matches (target power {power}) for a model that repeats {:.0}% of them (null {null_rate:.3}, alpha {alpha})",
                     100.0 * hit_rate
                 );
-                if let Some(m) = mark_rate.filter(|m| *m > 0.0) {
-                    println!(
-                        "at a mark rate of {:.1}%, that is about {} attacker queries",
+                    if let Some(m) = mark_rate.filter(|m| *m > 0.0) {
+                        println!(
+                        "at a mark rate of {:.1}%, about {} attacker queries in expectation (independent usable marks, no guarantee)",
                         100.0 * m,
                         (n as f64 / m).ceil()
                     );
+                    }
+                    Ok(0)
                 }
-                Ok(0)
             }
-        },
+        }
         Cmd::Serve { port, no_open } => crate::serve::run(port, !no_open),
     }
 }

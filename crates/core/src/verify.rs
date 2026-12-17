@@ -123,14 +123,43 @@ pub fn verify_watermark(
     })
 }
 
-/// Smallest trigger set where a model with `hit_rate` is expected to pass at `alpha`.
-///
-/// Uses the expected hit count (rounded down): a planning figure, not a guarantee.
+/// Compatibility entry point, now targeting 80% power.
 pub fn triggers_needed(hit_rate: f64, null_rate: f64, alpha: f64, max_n: u64) -> Option<u64> {
-    (1..=max_n).find(|&n| {
-        let k = (hit_rate * n as f64).floor() as u64;
-        k > 0 && binom_sf(k, n, null_rate) < alpha
-    })
+    trigger_plan(hit_rate, null_rate, alpha, 0.8, max_n)
+        .ok()
+        .flatten()
+        .map(|(n, _)| n)
+}
+
+/// First (sample size, minimum rejecting count) for the verifier's strict p < alpha.
+/// Adding one Bernoulli trial cannot decrease the critical count. Power can
+/// drop when that count jumps, so search sample sizes in order.
+pub fn trigger_plan(
+    hit_rate: f64,
+    null_rate: f64,
+    alpha: f64,
+    power: f64,
+    max_n: u64,
+) -> Result<Option<(u64, u64)>> {
+    if !(0.0..=1.0).contains(&hit_rate) || !(0.0..=1.0).contains(&null_rate) {
+        bail!("rates must lie in [0,1]");
+    }
+    if !(0.0 < alpha && alpha < 1.0 && 0.0 < power && power < 1.0) {
+        bail!("alpha and power must lie strictly between zero and one");
+    }
+    if hit_rate <= null_rate {
+        return Ok(None);
+    }
+    let mut c = 1;
+    for n in 1..=max_n {
+        while c <= n && binom_sf(c, n, null_rate) >= alpha {
+            c += 1;
+        }
+        if c <= n && binom_sf(c, n, hit_rate) >= power {
+            return Ok(Some((n, c)));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
