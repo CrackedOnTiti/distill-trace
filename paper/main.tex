@@ -197,11 +197,21 @@ public implementation reproduces the protocol. Checking against the original
 requires the separate course files.
 The teacher is a scikit-learn multilayer perceptron with hidden layers of 256 and 128
 units trained on 8{,}000 images with permuted labels; it reaches 95.0\% accuracy on a
-hidden test set of 2{,}000 images. The attacker may query 500 of 1{,}000 pool images.
+hidden test set of 2{,}000 images. The platform allows 500 queries to a pool of
+1{,}000 images. Each repeat counts towards the budget.
 The course scores an attack by its label agreement with the teacher on the hidden test
 set (80\%) and the agreement of its probabilities (20\%). Its baseline defence adds
 Gaussian noise to the answers and replaces 9\% of them with a distribution dominated by
 a random wrong class.
+
+\textbf{Scope of the experiments.} We use 500 queries as the baseline.
+In E1 we also halve and double the budget (250 and 1{,}000 queries) in
+local experiments to measure how the number of queries affects watermark
+survival. The platform limits label changes to 10\% per session and gives
+the defence only the teacher's labels and probabilities. Our keyed watermark
+also needs the query image. We study it as an extension to the API, including
+an E5 comparison of a 10.8\% cap with no cap. These experiments investigate
+the trade-off between service quality and repeatability outside the platform.
 
 \subsection{The attacker's recipe}
 

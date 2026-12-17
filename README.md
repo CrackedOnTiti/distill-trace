@@ -135,9 +135,14 @@ flowchart LR
 
 ## What we found
 
-On that benchmark: MNIST, a scikit-learn MLP teacher, 500 queries, and a tuned
-distillation attack reaching 94% agreement. The figures are built from
-`experiments/results` by `experiments/readme_figures.py`.
+The course benchmark allows **500 queries** to a pool of 1,000 MNIST images.
+Our tuned student reached 94% label agreement with the MLP teacher.
+In local experiments we also tried 250 and 1,000 queries to see how the
+budget affects watermark survival. The keyed watermark extends the course
+defence interface by using the query image. The platform limits label changes
+to 10% per session. E5 also explores a 10.8% cap and uncapped replay offline.
+
+The figures are built from `experiments/results` by `experiments/readme_figures.py`.
 
 ### 1. A copy inherits the watermark when it memorises
 
