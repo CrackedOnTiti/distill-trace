@@ -439,11 +439,13 @@ fn dispatch(cli: Cli, command: &str) -> Result<i32> {
             null,
             out,
         } => {
-            let planted = load_npz(&triggers, &["planted"])?.remove(0).labels()?;
-            let sus = labels(&suspect)?;
+            let planted = load_npz(&triggers, &["planted"])?
+                .remove(0)
+                .class_labels(num_classes)?;
+            let sus = load_npy(&suspect)?.class_labels(num_classes)?;
             let refs = reference
                 .iter()
-                .map(|p| labels(p))
+                .map(|p| load_npy(p)?.class_labels(num_classes))
                 .collect::<Result<Vec<_>>>()?;
             let ev = verify_watermark(&sus, &planted, num_classes, &refs, out.alpha, null)?;
             let roles: Vec<String> = (0..reference.len())

@@ -88,3 +88,12 @@ def test_invalid_labels_and_alpha(bad):
         verify_watermark(_const([0]), xs, [0], 10, [_const([bad])])
     with pytest.raises(ValueError):
         verify_watermark(_const([0]), xs, [0], 10, alpha=bad)
+
+
+def test_invalid_binomial_parameters():
+    with pytest.raises(ValueError):
+        binom_sf(1, 2, np.nan)
+    with pytest.raises(ValueError):
+        upper_bound_rate(3, 2)
+    with pytest.raises(ValueError):
+        clopper_pearson(1, 2, 1)

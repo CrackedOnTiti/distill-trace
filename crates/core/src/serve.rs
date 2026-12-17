@@ -469,11 +469,17 @@ pub fn verify(r: VerifyReq) -> Result<Value> {
     let planted = read_npz(Cursor::new(tb), &["planted"])
         .map_err(|e| Error::new(format!("{}: {e}", r.triggers.label())))?
         .remove(0)
-        .labels()?;
-    let sus = r.suspect.labels("suspect answers", &mut inputs)?;
+        .class_labels(r.num_classes)?;
+    let sus = r
+        .suspect
+        .npy("suspect answers", &mut inputs)?
+        .class_labels(r.num_classes)?;
     let mut refs = Vec::new();
     for (i, f) in r.references.iter().enumerate() {
-        refs.push(f.labels(&format!("reference {}", i + 1), &mut inputs)?);
+        refs.push(
+            f.npy(&format!("reference {}", i + 1), &mut inputs)?
+                .class_labels(r.num_classes)?,
+        );
     }
     let null: Null = r.null.parse()?;
     let ev = verify_watermark(&sus, &planted, r.num_classes, &refs, r.alpha, null)?;

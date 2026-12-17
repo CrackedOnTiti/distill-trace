@@ -39,6 +39,13 @@ impl Array {
     }
 
     /// Integer labels: a 1-D integer array, or the argmax of each row of a 2-D array.
+    pub fn class_labels(&self, k: usize) -> Result<Vec<i64>> {
+        if self.shape.len() == 2 && self.shape[1] != k {
+            bail!("expected {k} probability columns");
+        }
+        self.labels()
+    }
+
     pub fn labels(&self) -> Result<Vec<i64>> {
         match (self.shape.len(), &self.data) {
             (1, Data::I64(v)) => Ok(v.clone()),
@@ -311,6 +318,7 @@ mod tests {
     fn labels_from_probabilities() {
         let a = Array::f64(vec![2, 3], vec![0.1, 0.7, 0.2, 0.5, 0.2, 0.3]);
         assert_eq!(a.labels().unwrap(), vec![1, 0]);
+        assert!(a.class_labels(4).is_err());
         assert!(Array::f64(vec![2], vec![0.5, 1.0]).labels().is_err());
     }
 
