@@ -12,8 +12,7 @@
 \begin{document}
 \bstctlcite{bstctl}
 
-\title{Theft You Can't Stop, Theft You Can Prove:\\
-What Distilled Students Inherit From Their Teachers}
+\title{What Distilled Students Inherit From Their Teachers}
 
 \author{\IEEEauthorblockN{Thierry Bungaroo}
 \IEEEauthorblockA{School of Cyberspace Science and Technology\\
@@ -23,26 +22,25 @@ Student ID 3820269034}}
 \maketitle
 
 \begin{abstract}
-A prediction API cannot stop a client from training a copy of the model behind it: every
-answer that is useful to a legitimate user is also a training label for a student model.
+A prediction API can supply training labels even when its answers are perturbed.
 This paper asks the question that remains for the model owner: \emph{after} a copy exists,
-what can be proven about where it came from? We study two kinds of evidence. Natural
+what evidence of exposure remains? We study two kinds of evidence. Natural
 fingerprints rely on what a distilled student inherits from its teacher without any
 preparation, such as its agreement with the teacher and the mistakes it shares. Keyed API
 watermarks deliberately answer a small, secret share of queries with a wrong label chosen
-by a keyed hash, so that a copy inherits a signature only the owner can check. We
+by a keyed hash, so that a student may learn a secret association. We
 reimplement the MNIST distillation benchmark of our course, attack it with a tuned
 knowledge-distillation recipe, and compare both kinds of evidence against 25 innocent
 models from three families, including models built exactly the way the owner built its own.
 Natural fingerprints fail the test that matters: innocent models that share the owner's
 design share more of its mistakes (60\%) than real copies do (41\%), so they cannot
 separate ``built the same way'' from ``copied''. The keyed watermark produced no false
-accusation in 3{,}420 tests against innocent models and identified the course attack with
-a 5\% marking rate, but it survives only as long as the student memorises its training
+accusation in 3{,}420 tests on 19 held-out models and identified the course attack with
+a 5\% marking rate, but its survival depends on how closely the student fits its training
 answers. Stronger data augmentation, shorter training, or simply dropping the 10\% of
-answers with the highest training loss removes it at no cost in fidelity.
+answers with the highest training loss can weaken detection while preserving fidelity.
 We release \texttt{distill-trace}, an open-source Rust tool with Python bindings that
-implements the watermark, the statistical tests and audit-ready evidence reports, and we
+implements the watermark, the statistical tests and evidence reports, and we
 map the resulting controls onto MITRE ATLAS, the OWASP ML Top 10, the NIST AI RMF,
 ISO/IEC 42001 and the EU AI Act.
 \end{abstract}
@@ -76,10 +74,10 @@ teacher, and the defences on the platform barely slowed it down. That experience
 starting point of this paper: if a careful student can be trained from a few hundred
 answers, through noise and flipped labels, then \emph{preventing} distillation through the
 outputs alone is not a realistic goal. Output perturbation strong enough to hurt the
-student also hurts every honest user, a pattern that recent work on adaptive attackers
+student can also hurt legitimate users, a pattern that recent work on adaptive attackers
 confirms for language models \cite{allouah2026game,libon2026break}.
 
-What an owner can still hope for is to \emph{prove} theft after the fact. This changes the
+An owner can still test for traces of exposure after the fact. This changes the
 security question from ``how do we stop the attacker?'' to ``what does the stolen model
 carry that we can recognise, and how sure can we be?''. It is a question about what a
 student inherits from its teacher, and it has a statistical side, a security side and a
@@ -103,7 +101,7 @@ informally, would have accused innocent models in our setting.
 part of a realistic distillation recipe and against informed countermeasures. The
 watermark survives memorisation, not generalisation: data augmentation and training
 length decide whether the mark is inherited, and a generic loss-filtering step removes it,
-while the false-accusation rate stays at zero.
+while no held-out innocent model was flagged by the default watermark test.
 \item We release \texttt{distill-trace}, a Rust library and command-line tool with
 Python bindings, which implements the watermark, exact binomial tests against reference
 models, and evidence reports with input hashes and stated limits, and we map these onto
@@ -193,9 +191,10 @@ re-run the owner's analysis.
 
 \subsection{The course benchmark}
 
-We reimplemented the course's distillation benchmark from its specification and checked
-every step against the official course code: the split of MNIST, the secret label
-permutation, the teacher's images, labels and output probabilities all match exactly.
+The original study reports agreement with the course code on the MNIST
+split, label permutation, teacher inputs, labels and probabilities. The
+public implementation reproduces the protocol. Checking against the original
+requires the separate course files.
 The teacher is a scikit-learn multilayer perceptron with hidden layers of 256 and 128
 units trained on 8{,}000 images with permuted labels; it reaches 95.0\% accuracy on a
 hidden test set of 2{,}000 images. The attacker may query 500 of 1{,}000 pool images.
@@ -215,11 +214,10 @@ $\pm10\%$ scale and $\pm2$ pixel shift) applied to each training batch. Without 
 it reaches 94.4\% mean label agreement over ten seeds in our reimplementation, close to
 the teacher's own accuracy. In the experiments we vary one part of this recipe at a time.
 
-\subsection{What counts as proof}
+\subsection{What counts as evidence}
 
-We treat provenance as a hypothesis test. Under the null hypothesis the suspect is
-independent of the owner's API; under the alternative it was trained on the API's
-answers. A check is useful only if its false-positive rate under the null is controlled
+We test for excess matches over a specified null rate. Exposure to API answers
+is one explanation for an excess. A check is useful only if its false-positive rate under the null is controlled
 \emph{for the kind of independent models that exist in practice}. This is the weak point
 of most informal arguments: two models that were trained on similar data with similar
 architectures will agree with each other often, and will often be wrong on the same hard
@@ -266,14 +264,11 @@ small, key-selected share of them. The design follows DAWN \cite{szyller2021dawn
 fixes the details needed for a reproducible tool.
 
 \textbf{Selection.} For each input $x$ we compute a canonical digest $d(x)$: SHA-256 over
-a version tag, the input's shape and its values quantised to 8 bits, so that the same
-image sent as float32 or float64, or with rounding noise, gives the same digest. The key
-$k$ then gives $m = \mathrm{HMAC\text{-}SHA256}(k, d(x))$. The input is marked if the first
-eight bytes of $m$, read as an integer and divided by $2^{64}$, fall below the marking
-rate $r$. Because the decision depends only on the key and the input, the same input
-always receives the same answer, which defeats attackers who simply ask again, and the
-owner can rebuild the complete trigger set later from the query log and the key, without
-storing the marked answers.
+a version tag, shape, quantisation setting and values. By default the tool rounds
+$255x$ to nearest (ties to even) and clips to $[0,255]$. Small changes across a
+boundary can change the digest. Given secret $k$, let
+$m=\mathrm{HMAC\text{-}SHA256}(k,d(x))$. The first eight bytes read big-endian,
+divided by $2^{64}$, select a candidate if below rate $r$.
 
 \textbf{Planted label.} For a marked input whose true top-1 label is $y$, the planted
 label is $y' = (y + 1 + (u \bmod (K-1))) \bmod K$, where $u$ is read from the next four
@@ -284,8 +279,13 @@ over the other classes.
 of 0.9 and spreads the rest evenly, which is what the course's noise defence does. Such
 answers have a perfectly flat tail and are easy to spot and drop. In \emph{swap} mode the
 probabilities of $y$ and $y'$ are exchanged, so the answer keeps the shape and confidence
-of a genuine answer. A cap on the fraction of marked answers bounds the service-quality
-cost even under adversarial query streams.
+of a genuine answer. Swap skips tied maxima. Dominant requires a planted
+probability greater than $1/K$. The default cap vetoes a mark if it would raise
+the marked fraction above 10\% on any session prefix. Selection is keyed but
+delivery depends on order. With cap 1 and fixed probabilities, identical queries
+receive identical answers. No nontrivial deterministic rule can also enforce a
+smaller cap on arbitrary streams: repeat a marked input forever. Caching cannot
+change this argument. The cap limits label changes, not harm to a particular user.
 
 \textbf{Verification.} The owner queries the suspect on the $n$ trigger inputs and counts
 the matches $s$, the triggers on which the suspect returns the planted label. Under the
@@ -293,9 +293,20 @@ null hypothesis the suspect repeats a planted label with probability $p_0$, and 
 p-value is the exact binomial tail $P[\mathrm{Bin}(n, p_0) \ge s]$. The choice of $p_0$
 matters. \emph{Chance} uses $1/(K-1)$, the probability of hitting the planted label by
 picking uniformly among wrong labels. \emph{Reference} uses the upper 95\% confidence bound
-of the match rate measured on the owner's reference models. The default, \emph{max},
-takes the larger of the two, so the test is never less conservative than either. The
-report also gives the Clopper--Pearson interval of the suspect's match rate.
+of the pooled reference hits. The default, \emph{max}, takes the larger value.
+For a fixed suspect independent of the key and distinct digests, a uniform
+secret offset gives a match probability of zero on agreement with the teacher
+and $1/(K-1)$ otherwise, ignoring the tiny 32-bit modulo bias. This motivates
+chance as a conservative benchmark under pseudorandom offsets. It assumes no
+selection on matches. The exact binomial model assumes independent trials with
+a common fixed rate. Shared triggers and related models correlate reference
+hits, so the pooled upper bound is nominal and plugging it into a tail does
+not ensure test size. The two-sided Clopper--Pearson interval describes the
+suspect's trigger rate under binomial sampling. It says nothing about the
+fraction of innocent models flagged. Preselect probes and the test, and for
+$m$ planned comparisons use, for example, $\alpha/m$ to control family-wise
+error when individual tests are valid. The experiments report unadjusted
+per-check results.
 
 \section{Implementation: \texttt{distill-trace}}
 
@@ -319,22 +330,24 @@ evidence (counts, rates, intervals, null rate and its source, p-value and decisi
 verbal strength from ``none'' to ``very strong'', a section called \emph{What this does not
 show}, and the exact command needed to reproduce it. Fingerprint reports carry an extra
 warning, added after the experiments below, that a match measures similarity rather than
-copying. The project has 38 Rust tests and 39 Python tests, run on Linux and Windows in
-continuous integration with Clippy at the strictest warning level.
+copying. SHA-256 lets an auditor compare bytes to trusted originals. Neither a
+hash nor the report clock authenticates the source, time or chain of custody.
+Preserve authenticated logs and records of collection, access and transfer.
 
 \section{Experimental Setup}
 \label{sec:setup}
 
-\textbf{Innocent models.} We trained 25 models that never saw the owner's API, on disjoint
-slices of the 59{,}000 MNIST images that the benchmark does not use, all with the same
+\textbf{Innocent models.} We trained 25 models that never saw the owner's API, on slices of the 59{,}000 MNIST images that the benchmark does not use, all with the same
 secret label permutation as the teacher. \emph{CNN} innocents (12) use the attacker's
-architecture and recipe, trained on 2{,}000 truly labelled images. \emph{MLP} innocents (7)
+architecture with 30 epochs and smoothed ground-truth targets on 2{,}000 images. \emph{MLP} innocents (7)
 use the owner's own architecture and training recipe on 8{,}000 images of their own: they
 are what a competitor who built the same model independently would have. \emph{Copier}
 innocents (6) are students distilled with the attacker's full recipe and the same 500
-pool images, but from somebody else's MLP: they show what distillation does to a model
+query budget, but from somebody else's MLP: they show what distillation does to a model
 when the teacher is not the owner's. The first six CNNs form the owner's reference panel
-for the watermark; all other innocents are held out as suspects.
+for the watermark; all other innocents are held out as suspects. Slices are disjoint within each
+training family but overlap across families. Architecture, budget and training
+procedure vary together, so these are stress tests, not isolated effects.
 
 \textbf{Experiments.} E1 varies one part of the attack recipe at a time (augmentation
 strength, epochs, distillation temperature, weight of the cross-entropy term, student
@@ -343,9 +356,9 @@ and varies the marking rate for the base recipe. E2 measures false accusations, 
 watermark and for the natural fingerprints. E3 tests countermeasures that an informed
 attacker would try. E4 asks how many triggers a decision needs. E5 compares the keyed
 watermark with the course's unkeyed random-flip defence used as an accidental watermark.
-Each configuration is run with five seeds; one run takes about ten seconds on a CPU core.
-All runs store the query log and the student's labels, and every statistic is recomputed
-from those files by one analysis script, which the repository contains.
+We use five seeds per attack configuration. Local run files store pool indices,
+planted labels and student predictions. The repository includes summaries,
+not these per-input arrays. The controls script runs separately.
 
 \section{Results}
 
@@ -405,18 +418,15 @@ The striking result is how much the outcome depends on the recipe. Without augme
 the copy repeats 95--98\% of the planted labels and the p-value is around $10^{-21}$; at
 augmentation strength 1.5 it repeats 9--11\%, no more than chance, while its agreement with
 the teacher is unchanged or slightly higher. Training length acts in the same direction:
-after 15 or 30 epochs the marks are not repeated at all, after 120 epochs they are
+after 15 or 30 epochs only 1--5\% of marks are repeated, after 120 epochs they are
 repeated more than 80\% of the time. A high distillation temperature weakens the mark
 ($T=10$: 23\%) and $T=1$ strengthens it (66\%), and an MLP student, which generalises
 differently from the CNN, keeps only 15\%.
 
-These results have a common explanation. A planted label is an isolated contradiction:
-one image whose answer disagrees with the answers for all similar images. A student
-inherits it only by memorising that single example against the pull of its neighbours.
-Anything that makes the student generalise rather than memorise, such as augmentation,
-early stopping, smoothing through a high temperature or an architecture with a different
-inductive bias, also erases the mark, and it does so for free, because the planted labels
-are exactly the answers the attacker did not want. This is the classifier counterpart of
+One possible explanation is memorisation. An isolated planted label can
+disagree with the answers on nearby inputs. Augmentation and early stopping
+may limit the influence of such examples. These comparisons do not isolate
+memorisation as the only mechanism. This is the classifier counterpart of
 the removal results for language model watermarks \cite{pan2025watermarks}, but it needs
 no deliberate removal step: an attacker who simply tunes for agreement on held-out data
 may remove the mark by accident.
@@ -424,20 +434,39 @@ may remove the mark by accident.
 The marking rate trades evidence for quality. At 1\% only about 5 of the 500 queries are
 marked and no copy is detected; at 2\%, about 11 triggers detect one (dominant) or three
 (swap) of five; at 9\% (41 triggers) all copies are detected with median p-values of
-$3\times10^{-7}$ (dominant) and $4\times10^{-5}$ (swap). Swap mode was at least as strong as
-dominant mode in 13 of the 15 variants (the two exceptions are the short training runs,
-where neither mode survives), even though its marked answers are less confident, because the student learns the planted label as a plausible second choice
-rather than as an outlier.
+$3\times10^{-7}$ (dominant) and $4\times10^{-5}$ (swap). Swap mode had at least as high a mean repeat rate
+in 13 of the 15 variants. Higher mean repeat rates need not imply more
+detections: at $T=10$, two dominant runs and no swap runs were detected.
 
 \subsection{E2: False accusations}
 
-\textbf{Watermark.} We tested every held-out innocent model against every one of the 180
-trigger sets of E1: 3{,}420 tests. None was positive, and the smallest p-value among them
-was 0.65. Innocent models almost never give a planted label, because a planted label is a
-wrong answer that no model trained on correct labels has a reason to give. The reference
-panel's match rates were below the chance null, so the \emph{max} rule fell back on chance
-in all runs; using the panel's bound alone would have detected 119 instead of 94 of the
-180 copies without any false positive, but we keep the conservative default.
+\textbf{Watermark.} None of the 19 held-out models was ever flagged under
+\emph{max}. Across 180 E1 runs this gives 0/3{,}420 positive checks
+(minimum $p=0.65$). The same models, five seed-derived keys and overlapping
+queries recur across recipes. Replay of the benchmark found only 30 distinct
+sets of (pool index, planted label) pairs. These can still overlap. Neither count establishes a population false-positive
+rate. Even for 19 independent representative models with zero flags, the one-sided
+95\% upper limit for any flag over this battery would be
+$1-0.05^{1/19}\simeq14.6\%$. Our convenience panel does not justify that
+sampling assumption. Chance determined the default null in 170/180 E1 runs. The reference bound
+was higher in ten, without changing any copy decision.
+Reference alone detected 119/180 copies versus 94/180 by default. The
+original held-out tally used the default only. We retrained the panel
+and regenerated the probes from the benchmark. Both rules gave 0/19
+models ever flagged, with minimum $p$ of 0.654 (default) and 0.088
+(reference only).
+
+\textbf{Matched controls.} For each of five seeds, we trained three CNNs with
+the same initialisation, 500 pool images, jitter, AdamW schedule, 60 epochs,
+loss and hidden evaluation set. Only targets changed: one-hot ground truth
+(oracle control), probabilities from an unrelated MLP trained on spare data,
+or the owner's probabilities with 5\% swap marking. We used five new
+reproducible test keys, one per seed, and the chance null at $0.01$.
+The two control groups each gave 0/5 detections. The marked group gave
+4/5, compared with 5/5 in the original swap runs. The missed student repeated
+7/23 labels ($p=0.01022$). The separation persists in this small paired
+comparison, but the keys and training seeds vary together and the owner
+teacher is fixed. These are not independent draws from a model population.
 
 \begin{table}[t]
 \centering
@@ -499,22 +528,26 @@ size and run, five runs).}
 \label{fig:power}
 \end{figure}
 
-Because the test is an exact binomial tail, the owner can plan before deploying: given
-the repeat rate it expects from a copy and the null rate, \texttt{distill-trace plan}
-returns the smallest trigger set at which such a copy is expected to be detected, and,
-given the marking rate, the number of attacker queries this requires.
-Table~\ref{tab:plan} gives examples. A copy that repeats 30\% of the planted labels needs
-about 27 triggers at the chance null of $1/9$; at a 5\% marking rate that means about
-540 queries, which is close to the 500 of the course benchmark and explains why the base
-recipe sits at the edge of detection. Copies that memorise (repeat rate 0.8 or more) need
-only 4--5 triggers. Fig.~\ref{fig:power} shows the same on the measured copies: with 16
-triggers drawn from a copy's trigger set, about three in four subsets (swap) and one in
-two (dominant) lead to a detection; the curve is not monotone because the binomial test
-is discrete.
+For fixed $p_1>p_0$ and target power $q$, we scan $n$ from one and take
+the smallest integer $c$ with $P_{p_0}(X\ge c)<\alpha$ for
+$X\sim\mathrm{Bin}(n,p)$. The strict inequality matches the verifier.
+Stop at the first $n$ with $P_{p_1}(X\ge c)\ge q$. Larger thresholds
+cannot improve power. The threshold never decreases with $n$, but power
+can fall at a jump, so a binary search over sample sizes can miss the first
+solution. At $p_1=0.30$, $p_0=1/9$ and $\alpha=0.01$, 80\%, 90\% and
+95\% power first require $(n,c)=(44,11),(57,13),(69,15)$ respectively.
+The earlier 27-trigger calculation substituted expected hits and did not
+target power. With independent usable yield $r$, mean queries are $n/r$,
+or 880 at 5\% for the first design, beyond the course budget. This is no
+guarantee, especially with repeats or cap vetoes. Table~\ref{tab:plan}
+uses this idealisation. Fig.~\ref{fig:power} instead resamples the same
+measured students without replacement. At 16 triggers the mean fraction
+detected is about 74\% for swap and 54\% for dominant, conditional on
+those students and sets.
 
 \begin{table}[t]
 \centering
-\caption{E4: Triggers needed for an expected detection at $\alpha=0.01$, and the attacker
+\caption{E4: Fixed designs for 80\% power at $\alpha=0.01$, and the attacker
 queries this corresponds to at marking rates of 1\%, 5\% and 9\%.}
 \label{tab:plan}
 \input{e4_table.tex}
@@ -556,22 +589,23 @@ interpretation.
 Our results suggest five controls. (C1) The API's answers pass through the keyed
 watermark at a low rate in swap mode, with a cap on the share of marked answers. (C2) The
 key is generated by the tool, held in a secrets manager and rotated; old keys are kept for
-verification. (C3) The query log keeps, for each request, the account, the time and the
-input digest, for as long as a claim could be made; with the key, the trigger set can be
-rebuilt from this log alone. (C4) Every verification runs against a panel of reference
+verification. (C3) Keep ordered inputs and clean probability rows, account, time,
+model and preprocessing versions, class order, key identifier and full
+watermark configuration. Replay from each reset with the corresponding
+secret to recover cap counters and first marked occurrences. Digests
+alone cannot reconstruct probes. (C4) Every verification runs against a panel of reference
 models that the organisation controls, including models built the way the owner builds
 its own, with the conservative \emph{max} null. (C5) A positive result is reviewed by a
 second person who re-runs the reproduce command in the report before it leaves the
 organisation. In NIST terms, C1--C3 belong to Manage, C4 is a Measure activity with a
-measured false-positive rate, and C5 is part of Govern. The repository contains these
+panel-specific false-positive count, and C5 is part of Govern. The repository contains these
 controls, a risk register and the mapping in a form an auditor can use.
 
 \subsection{What the evidence does not show}
 
 Each evidence report ends with a list of limits, and we consider it the most important
-part of the report. A positive watermark test shows that the suspect behaves like a model
-trained on the API's answers. It does not show who sent the queries, that a contract was
-breached, or that no intermediary was involved, since a copy of a copy inherits the marks
+part of the report. A positive watermark test supports possible exposure under the chosen null. It does not show who sent the queries, that a contract was
+breached, or that no intermediary was involved, since a copy of a copy may inherit the marks
 too. A negative test does not show innocence: E1 shows that ordinary training choices can
 remove the mark. And a fingerprint match, as E2 shows, measures similarity; the report
 says so in those words. Writing these limits into the artefact itself, rather than leaving
@@ -590,8 +624,7 @@ not evaluate crafted-probe fingerprints \cite{lukas2021conferrable}, dataset inf
 triggers by asking about neighbouring inputs; such an attacker, and a
 distributed attacker who splits queries across many accounts, deserve separate study.
 
-The watermark deliberately returns wrong answers to some legitimate users. At the rates
-we recommend this affects 1--5\% of answers, which is comparable with the course's own
+The watermark deliberately returns wrong answers to some legitimate users. The low-rate setting targets 1--5\% of answers, which is comparable with the course's own
 noise defence, but an owner should disclose the practice in its terms of service and
 should not use it where a wrong answer can cause harm, such as medical or safety
 decisions. The attack code in the repository reproduces a course exercise on a public
@@ -599,17 +632,16 @@ dataset; it does not target any real service.
 
 \section{Conclusion}
 
-Distillation through a prediction API cannot be stopped by the answers alone, but it can
-often be proven. What a student inherits from its teacher without preparation, its
+The course defences left enough information for distillation. What a student inherits from its teacher without preparation, its
 agreement and its mistakes, is inherited just as much by models that were built the same
 way, so natural fingerprints measure similarity and should not be presented as proof of
 copying. A keyed watermark planted in the API's answers produced no false accusation in
-3{,}420 tests and identified the attack we had built for the course, but it is inherited
-only through memorisation. An attacker who trains for generalisation can lose it without
-trying, and one who drops the answers its own model finds least plausible removes it on
-purpose, with one extra training run. Theft through an API can therefore be proven
-against careless attackers, not against careful ones, and making planted labels harder to
-tell apart from genuine but surprising answers is the open problem. The practical consequence for an owner is a set of controls rather than a
+19 held-out models across 3{,}420 checks and detected the course attack
+in most base runs. Ordinary augmentation and deliberate loss filtering can
+both weaken the signal. A match supports exposure under the stated assumptions.
+It cannot establish theft, legal ownership or the identity of an attacker.
+Making planted labels harder to distinguish from surprising genuine answers
+remains an open question. The practical consequence for an owner is a set of controls rather than a
 single defence: mark answers, keep the query log, calibrate against realistic innocent
 models, plan the number of triggers, and report results with their limits.
 \texttt{distill-trace} packages these steps as an open-source tool.

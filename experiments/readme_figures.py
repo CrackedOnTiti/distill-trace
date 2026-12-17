@@ -244,7 +244,7 @@ def fig_false_accusations(t: dict, mode: str) -> None:
         t,
         "Look-alikes fool fingerprints, not the keyed watermark",
         "Innocent models built like yours share your mistakes more often than real copies do. "
-        "The watermark accuses none of them.",
+        "No watermark flags on held-out models.",
     )
     left = fig.add_axes([0.235, 0.12, 0.34, 0.6])
     right = fig.add_axes([0.66, 0.12, 0.32, 0.6])
@@ -321,7 +321,7 @@ def fig_false_accusations(t: dict, mode: str) -> None:
     right.text(
         1.0,
         -0.78,
-        "0 false accusations in 3,420 tests",
+        "0/19 flagged across 30 distinct sets",
         ha="right",
         va="bottom",
         fontsize=10,
@@ -441,7 +441,7 @@ def fig_countermeasures(t: dict, mode: str) -> None:
         0.36,
         "Random flips change from one ask to the next, so the\n"
         "attacker spots and averages them away; keyed marks\n"
-        "give the same answer every time.\n\n"
+        "vary on 0.8% of inputs under the cap.\n\n"
         "Loss filtering removes both modes at no cost in\n"
         "agreement: the watermark is evidence against careless\n"
         "copies, not a lock.",
@@ -460,8 +460,7 @@ def fig_plan(t: dict, mode: str) -> None:
         fig,
         t,
         "How many triggers a verdict needs",
-        "Smallest trigger set at which a copy is expected to be caught at p < 0.01 "
-        "(distill-trace plan).",
+        "Minimum independent triggers for 80% power at p < 0.01 (distill-trace plan).",
     )
     ax = fig.add_axes([0.08, 0.15, 0.74, 0.62])
     hs = [h / 100 for h in range(16, 100)]
@@ -481,8 +480,10 @@ def fig_plan(t: dict, mode: str) -> None:
         )
         ax.plot([], [], color=c, linewidth=2.2, label=name)
     ax.set_yscale("log")
-    ax.set_ylim(2, 600)
-    ax.set_yticks([3, 10, 30, 100, 300], ["3", "10", "30", "100", "300"])
+    ax.set_ylim(2, 20000)
+    ax.set_yticks(
+        [3, 10, 30, 100, 300, 1000, 3000, 10000], ["3", "10", "30", "100", "300", "1k", "3k", "10k"]
+    )
     ax.minorticks_off()
     ax.set_xlim(0.1, 1.0)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.0%}"))
@@ -495,7 +496,7 @@ def fig_plan(t: dict, mode: str) -> None:
     ax.axvspan(0.376, 0.442, color=t["band"], zorder=0)
     ax.text(
         0.409,
-        420,
+        6000,
         "course attack\n38 to 44%",
         ha="center",
         va="center",
@@ -505,7 +506,7 @@ def fig_plan(t: dict, mode: str) -> None:
     ax.axvspan(0.8, 1.0, color=t["band"], zorder=0)
     ax.text(
         0.9,
-        420,
+        6000,
         "memorising copies\n(no augmentation)",
         ha="center",
         va="center",
@@ -522,8 +523,8 @@ def fig_plan(t: dict, mode: str) -> None:
     fig.text(
         0.84,
         0.62,
-        "A copy that repeats\n30% needs 27\ntriggers: at a 5%\nmarking rate, about\n"
-        "540 queries. The\ncourse gives the\nattacker 500.",
+        "A copy that repeats\n30% needs 44\ntriggers: at a 5%\nmarking rate, about\n"
+        "880 queries. The\ncourse gives the\nattacker 500.",
         fontsize=10,
         color=t["ink2"],
         va="top",
