@@ -62,6 +62,7 @@ def load(seed: int = 42) -> dict:
         "teacher_x": x[:a],
         "teacher_y": y[:a],
         "pool_x": x[a:b],
+        "pool_y": y[a:b],  # oracle labels only for the matched control
         "test_x": x[b:c],
         "test_y": y[b:c],
         "rest_x": x[c:],

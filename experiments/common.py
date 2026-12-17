@@ -26,7 +26,7 @@ class RandomFlip:
 
     Gaussian noise on unflipped rows (top-1 kept), and the flipped rows replaced by a
     distribution dominated by a random wrong class. The owner logs which inputs were
-    flipped, which is all attribution needs.
+    flipped and their planted labels for later testing.
     """
 
     def __init__(self, rate=0.09, sigma=0.05, dominant=0.9, seed=0):

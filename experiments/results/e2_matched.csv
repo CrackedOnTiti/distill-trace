@@ -1,0 +1,16 @@
+seed,source,agreement,triggers,matches,p_value,positive
+0,truth,0.9385,27,0,1.0,False
+0,unrelated,0.9475,27,0,1.0,False
+0,marked,0.914,27,15,2.2636922062516717e-08,True
+1,truth,0.9365,23,0,1.0,False
+1,unrelated,0.94,23,0,1.0,False
+1,marked,0.94,23,9,0.0004884240124353407,True
+2,truth,0.942,32,0,1.0,False
+2,unrelated,0.942,32,0,1.0,False
+2,marked,0.929,32,13,1.7479684407467338e-05,True
+3,truth,0.943,23,0,1.0,False
+3,unrelated,0.9495,23,0,1.0,False
+3,marked,0.9275,23,8,0.002434888038637979,True
+4,truth,0.937,23,1,0.9333972772471697,False
+4,unrelated,0.9425,23,1,0.9333972772471697,False
+4,marked,0.9205,23,7,0.010220744143448498,False
